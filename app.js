@@ -1,0 +1,271 @@
+import { decide, plan, warmup, historyOf, cleanExercise, cleanState, DAY_MS } from './logic.js';
+import { defaultDays } from './program.js';
+
+const KEY = 'stack-gym:v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmt = n => n == null ? '—' : String(n).replace('.', ',');
+const day = t => new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+const parse = v => { const n = Number(String(v).replace(',', '.')); return n > 0 ? Math.min(1000, Math.round(n * 100) / 100) : null; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+let state = load(), tab = 'train', result = null, chosen = null, timer = null, armed = null, open = new Set(), audio;
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) { const s = JSON.parse(raw), c = cleanState(s); c.draft = s.draft || null; return c; }
+  } catch (e) {
+    const raw = localStorage.getItem(KEY);
+    if (raw) localStorage.setItem(KEY + ':broken', raw);
+  }
+  return { v: 1, days: defaultDays(), log: [], next: 0, draft: null };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { toast('Не удалось сохранить. Скачай копию в разделе «Программа»'); }
+}
+let toastId;
+function toast(t) { $('#toast').textContent = t; clearTimeout(toastId); toastId = setTimeout(() => $('#toast').textContent = '', 3500); }
+
+const findEx = id => state.days.flatMap(d => d.ex).find(e => e.id === id);
+const draftDay = () => state.days.find(d => d.id === state.draft?.day);
+
+function start() {
+  const d = state.days[state.next];
+  if (!d.ex.length) return toast('В этом дне нет упражнений');
+  state.draft = { day: d.id, date: Date.now(), items: d.ex.map(ex => {
+    const p = plan(ex, historyOf(state.log, ex.id));
+    return { id: ex.id, weight: p.weight, reps: p.reps, done: p.reps.map(() => false), feel: 'ok', note: p.note };
+  }) };
+  result = null;
+}
+
+function finish() {
+  const d = draftDay(), items = [], out = [];
+  for (const it of state.draft.items) {
+    const ex = findEx(it.id);
+    if (!ex) continue;
+    const reps = it.reps.map((r, i) => it.done[i] ? r : null);
+    if (!reps.some(r => r != null)) continue;
+    const item = { id: ex.id, name: ex.name, weight: it.weight, reps, feel: it.feel };
+    const r = decide(ex, item, historyOf(state.log, ex.id));
+    out.push({ name: ex.name, from: it.weight, ...r });
+    ex.weight = r.weight; ex.stop = !!r.stop;
+    items.push(item);
+  }
+  if (!items.length) return toast('Отметь хотя бы один подход');
+  state.log.push({ date: state.draft.date, day: d.id, dayName: d.name, items });
+  state.next = (state.days.indexOf(d) + 1) % state.days.length;
+  state.draft = null; result = out; stopTimer();
+}
+
+/* Экраны */
+function trainView() {
+  if (result) return `<h1>Готово</h1><p class="soft">Вот что будет в следующий раз.</p>${result.map(r => `
+    <section class="card ${r.stop ? 'alert' : ''}"><h2>${esc(r.name)}</h2>
+    <p><b>${r.dir > 0 ? '↑' : r.dir < 0 ? '↓' : '='} ${fmt(r.weight)} кг</b>${r.dir ? ` <span class="soft">было ${fmt(r.from)}</span>` : ''}</p>
+    <p class="soft">${esc(r.why)}</p></section>`).join('')}<button class="main" data-act="closeResult">Понятно</button>`;
+  if (!state.draft) {
+    const d = state.days[state.next], last = state.log.at(-1);
+    const early = last && Date.now() - last.date < 1.6 * DAY_MS;
+    return `<h1>${esc(d.name)}</h1><p class="soft">${last ? `Прошлая тренировка: ${day(last.date)}` : 'Первая тренировка. Вес подбери так, чтобы в запасе оставалось 3 повтора.'}</p>
+    ${early ? '<p class="alert">Прошло меньше двух дней. Лучше отдохнуть ещё день.</p>' : ''}
+    <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>
+    <section class="card">${d.ex.map(e => `<p><b>${esc(e.name)}</b><br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></p>`).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
+    <button class="main" data-act="start">Начать тренировку</button>`;
+  }
+  return `<h1>${esc(draftDay()?.name)}</h1><p class="soft">При боли останови подход и отметь «Боль».</p>
+    ${state.draft.items.map(exerciseCard).join('')}
+    <button class="main" data-act="finish">Закончить тренировку</button>
+    <p><button class="bad" data-act="cancel">${armed === 'cancel' ? 'Точно отменить?' : 'Отменить без записи'}</button></p>`;
+}
+
+function exerciseCard(it, n) {
+  const ex = findEx(it.id);
+  if (!ex) return '';
+  const last = historyOf(state.log, ex.id).at(-1), warm = ex.warm ? warmup(it.weight, ex.step) : [];
+  return `<section class="card ${ex.stop ? 'alert' : ''}"><h2>${esc(ex.name)}</h2>
+    ${ex.stop ? '<p class="bad">Боль была два раза подряд. Пропусти и покажись врачу.</p>' : ''}
+    <p class="soft">${esc(ex.note)}</p>${it.note ? `<p><b>${esc(it.note)}</b></p>` : ''}
+    <div class="weight"><button data-act="w" data-n="${n}" data-v="-1" aria-label="Меньше вес">−</button>
+      <input inputmode="decimal" data-in="weight" data-n="${n}" value="${it.weight == null ? '' : fmt(it.weight)}" placeholder="?" aria-label="Вес, кг"><span>кг</span>
+      <button data-act="w" data-n="${n}" data-v="1" aria-label="Больше вес">+</button></div>
+    ${last ? `<p class="soft">Прошлый раз: ${fmt(last.weight)} кг, ${last.reps.map(r => r ?? '—').join(' / ')}</p>` : ''}
+    ${warm.length ? `<p class="soft">Разминка: ${warm.map(x => `${fmt(x.weight)} кг × ${x.reps}`).join(', затем ')}</p>` : ''}
+    <div class="plates">${it.reps.map((r, i) => `<div class="plate ${it.done[i] ? 'done' : ''}"><span>Подход ${i + 1}</span>
+      <button data-act="r" data-n="${n}" data-i="${i}" data-v="-1" aria-label="Меньше повторов">−</button><b>${r}</b>
+      <button data-act="r" data-n="${n}" data-i="${i}" data-v="1" aria-label="Больше повторов">+</button>
+      <button class="tick" data-act="done" data-n="${n}" data-i="${i}" aria-pressed="${it.done[i]}" aria-label="Подход ${i + 1} сделан">✓</button></div>`).join('')}</div>
+    <div class="row feel">${[['ok', 'Нормально'], ['hard', 'Тяжело'], ['pain', 'Боль']].map(([v, t]) =>
+      `<button data-act="feel" data-n="${n}" data-v="${v}" aria-pressed="${it.feel === v}">${t}</button>`).join('')}</div></section>`;
+}
+
+function statsView() {
+  if (!state.log.length) return '<h1>Прогресс</h1><p>После первой тренировки здесь появятся веса и история.</p>';
+  const names = new Map();
+  state.log.forEach(s => s.items.forEach(i => names.set(i.id, findEx(i.id)?.name || i.name)));
+  if (!names.has(chosen)) chosen = names.keys().next().value;
+  const hist = historyOf(state.log, chosen), w = hist.filter(h => h.weight > 0);
+  const since = Date.now() - 28 * DAY_MS, best = w.length ? Math.max(...w.map(h => h.weight)) : null;
+  return `<h1>Прогресс</h1><div class="facts"><div><b>${state.log.filter(s => s.date > since).length}</b><span class="soft">тренировок за 4 недели</span></div>
+    <div><b>${fmt(best)}</b><span class="soft">кг, лучший вес</span></div></div>
+    <select data-in="chosen" aria-label="Упражнение">${[...names].map(([id, n]) => {
+      const where = state.days.find(d => d.ex.some(e => e.id === id))?.name;
+      return `<option value="${esc(id)}" ${id === chosen ? 'selected' : ''}>${esc(n)}${where ? `, ${esc(where)}` : ''}</option>`;
+    }).join('')}</select>
+    <section class="card"><h2>Рабочий вес, кг</h2>${w.length > 1 ? chart(w) : '<p class="soft">График появится после второй записи с весом.</p>'}</section>
+    <section class="card"><table><thead><tr><th>Дата</th><th>Вес</th><th>Повторы</th></tr></thead><tbody>${hist.slice().reverse().slice(0, 30).map(h =>
+      `<tr><td>${day(h.date)}</td><td>${fmt(h.weight)}</td><td>${h.reps.map(r => r ?? '—').join(' / ')}${h.feel === 'pain' ? ', боль' : ''}</td></tr>`).join('')}</tbody></table></section>
+    <h2>Тренировки</h2>${state.log.map((s, i) => [s, i]).reverse().slice(0, 20).map(([s, i]) =>
+      `<div class="row"><span>${day(s.date)}, ${esc(s.dayName)}</span><button class="bad" data-act="delLog" data-v="${i}">${armed === 'delLog' + i ? 'Точно удалить?' : 'Удалить'}</button></div>`).join('')}`;
+}
+
+let points = [];
+function chart(h) {
+  h = h.slice(-40);
+  const ws = h.map(x => x.weight), lo0 = Math.min(...ws), hi0 = Math.max(...ws), pad = Math.max(2.5, (hi0 - lo0) * 0.15);
+  const lo = Math.max(0, lo0 - pad), hi = hi0 + pad, t0 = h[0].date, span = h.at(-1).date - t0 || 1;
+  const y = v => 150 - (v - lo) / (hi - lo) * 135;
+  points = h.map(x => ({ x: 44 + (x.date - t0) / span * 280, y: y(x.weight), t: `${day(x.date)}: ${fmt(x.weight)} кг, ${x.reps.map(r => r ?? '—').join(' / ')}` }));
+  const ticks = lo0 === hi0 ? [lo0] : [lo0, hi0];
+  return `<p class="soft" id="read">${points.at(-1).t}</p><svg id="chart" viewBox="0 0 340 176" role="img" aria-label="Вес по тренировкам, числа есть в таблице ниже">
+    ${ticks.map(v => `<line class="grid" x1="40" x2="332" y1="${y(v)}" y2="${y(v)}"/><text x="34" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join('')}
+    <polyline class="path" points="${points.map(p => `${p.x},${p.y}`).join(' ')}"/>
+    ${points.map((p, i) => `<circle class="dot ${i === points.length - 1 ? 'on' : ''}" cx="${p.x}" cy="${p.y}" r="5"/>`).join('')}
+    <text x="40" y="172">${day(t0)}</text><text x="332" y="172" text-anchor="end">${day(h.at(-1).date)}</text></svg>`;
+}
+
+function programView() {
+  const lock = state.draft ? '<p class="alert">Идёт тренировка. Закончи её, чтобы менять программу.</p>' : '';
+  return `<h1>Программа</h1><p class="soft">Дни идут по очереди. 2–3 тренировки в неделю, между ними хотя бы день отдыха.</p>${lock}
+  ${lock ? '' : state.days.map((d, di) => `<section class="card"><input class="title" data-in="dayName" data-d="${di}" value="${esc(d.name)}" maxlength="60" aria-label="Название дня">
+    ${d.ex.map((e, ei) => `<details data-id="${esc(e.id)}" ${open.has(e.id) ? 'open' : ''}><summary><span>${esc(e.name)}</span><span class="soft">${e.sets} × ${e.min}–${e.max}</span></summary>
+      <div class="form">${[['name', 'Название', 1], ['note', 'Подсказка', 1], ['sets', 'Подходы'], ['weight', 'Следующий вес, кг'], ['min', 'Повторы от'], ['max', 'Повторы до'], ['step', 'Шаг веса, кг'], ['rest', 'Отдых, секунд']].map(([k, t, wide]) =>
+        `<label class="${wide ? 'wide' : ''}">${t}<input data-in="ex" data-k="${k}" data-d="${di}" data-e="${ei}" ${wide ? `maxlength="${k === 'name' ? 80 : 400}"` : 'inputmode="decimal"'} value="${esc(wide ? e[k] : e[k] == null ? '' : fmt(e[k]))}"></label>`).join('')}
+      <label class="wide"><input type="checkbox" data-in="warm" data-d="${di}" data-e="${ei}" ${e.warm ? 'checked' : ''}>Считать разминку</label>
+      ${e.stop ? `<div class="wide"><button data-act="unstop" data-d="${di}" data-e="${ei}">Снять отметку о боли</button></div>` : ''}
+      <div class="row wide"><button data-act="up" data-d="${di}" data-e="${ei}" ${ei ? '' : 'disabled'}>Выше</button>
+      <button class="bad" data-act="delEx" data-d="${di}" data-e="${ei}">${armed === `delEx${di}-${ei}` ? 'Точно убрать?' : 'Убрать'}</button></div></div></details>`).join('')}
+    <div class="row"><button data-act="addEx" data-d="${di}">Добавить упражнение</button>${state.days.length > 1 ? `<button class="bad" data-act="delDay" data-d="${di}">${armed === 'delDay' + di ? 'Точно удалить?' : 'Удалить день'}</button>` : ''}</div></section>`).join('') + '<button data-act="addDay">Добавить день</button>'}
+  <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель.</p>
+    <div class="row"><button data-act="export">Скачать копию</button><button data-act="import">Загрузить копию</button></div>
+    <input type="file" id="file" accept="application/json,.json" hidden></section>`;
+}
+
+function render() {
+  $('#app').innerHTML = { train: trainView, stats: statsView, program: programView }[tab]();
+  document.querySelectorAll('nav button').forEach(b => b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+}
+
+/* Таймер отдыха: считаем от времени окончания, чтобы он не врал после блокировки экрана */
+function runTimer(sec) {
+  if (!sec) return;
+  timer = Date.now() + sec * 1000;
+  try { audio ??= new AudioContext(); audio.resume(); } catch {}
+  tick();
+}
+function stopTimer() { timer = null; $('#timer').hidden = true; }
+function tick() {
+  if (!timer) return;
+  const s = Math.ceil((timer - Date.now()) / 1000);
+  if (s <= 0) {
+    stopTimer(); toast('Отдых закончен'); navigator.vibrate?.([200, 100, 200]);
+    try { const o = audio.createOscillator(), g = audio.createGain(); g.gain.value = 0.15; o.frequency.value = 880; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.35); } catch {}
+    return;
+  }
+  $('#timer').hidden = false;
+  $('#left').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+setInterval(tick, 500);
+
+/* Опасные кнопки срабатывают со второго нажатия */
+const confirmTap = key => { if (armed === key) { armed = null; return true; } armed = key; return false; };
+
+const acts = {
+  tab(d) { tab = d.v; scrollTo(0, 0); },
+  pick(d) { state.next = +d.v; },
+  start() { start(); scrollTo(0, 0); },
+  finish() { finish(); scrollTo(0, 0); },
+  closeResult() { result = null; scrollTo(0, 0); },
+  cancel() { if (confirmTap('cancel')) { state.draft = null; stopTimer(); } },
+  w(d) { const it = state.draft.items[d.n], ex = findEx(it.id); it.weight = parse((it.weight || 0) + d.v * ex.step); },
+  r(d) { const it = state.draft.items[d.n]; it.reps[d.i] = Math.min(200, Math.max(0, it.reps[d.i] + +d.v)); },
+  done(d) {
+    const it = state.draft.items[d.n]; it.done[d.i] = !it.done[d.i];
+    if (it.done[d.i]) runTimer(findEx(it.id).rest);
+  },
+  feel(d) { state.draft.items[d.n].feel = d.v; },
+  more() { if (timer) { timer += 30000; tick(); } },
+  stopTimer,
+  delLog(d) { if (confirmTap('delLog' + d.v)) { state.log.splice(+d.v, 1); toast('Удалено. Вес в программе не изменился'); } },
+  addEx(d) { const e = cleanExercise({ id: uid(), name: 'Новое упражнение' }); state.days[d.d].ex.push(e); open.add(e.id); },
+  up(d) { const a = state.days[d.d].ex, i = +d.e; if (i) [a[i - 1], a[i]] = [a[i], a[i - 1]]; },
+  unstop(d) { state.days[d.d].ex[d.e].stop = false; },
+  delEx(d) { if (confirmTap(`delEx${d.d}-${d.e}`)) state.days[d.d].ex.splice(+d.e, 1); },
+  addDay() { state.days.push({ id: uid(), name: `День ${state.days.length + 1}`, ex: [] }); },
+  delDay(d) { if (confirmTap('delDay' + d.d)) { state.days.splice(+d.d, 1); state.next = 0; } },
+  export() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...state, draft: null }, null, 1)], { type: 'application/json' }));
+    a.download = `stack-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
+  import() { if (state.draft) return toast('Сначала закончи тренировку'); $('#file').click(); return false; }
+};
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-act]');
+  if (!b) return;
+  const before = armed;
+  const r = acts[b.dataset.act](b.dataset);
+  if (armed === before) armed = null;
+  if (r === false) return;
+  save();
+  const sel = '[data-act]' + ['act', 'n', 'i', 'v', 'd', 'e'].filter(k => b.dataset[k] != null).map(k => `[data-${k}="${CSS.escape(b.dataset[k])}"]`).join('');
+  render();
+  $(sel)?.focus({ preventScroll: true });
+});
+
+document.addEventListener('change', async ev => {
+  const t = ev.target, d = t.dataset;
+  if (t.id === 'file') {
+    try { state = cleanState(JSON.parse(await t.files[0].text())); save(); toast('Копия загружена'); }
+    catch { toast('Файл не подошёл, данные не изменились'); }
+    return render();
+  }
+  if (!d.in) return;
+  if (d.in === 'weight') state.draft.items[d.n].weight = parse(t.value);
+  if (d.in === 'chosen') chosen = t.value;
+  if (d.in === 'dayName') state.days[d.d].name = t.value.trim() || 'День';
+  if (d.in === 'warm') state.days[d.d].ex[d.e].warm = t.checked;
+  if (d.in === 'ex') {
+    const list = state.days[d.d].ex, text = d.k === 'name' || d.k === 'note';
+    const v = text ? t.value.trim() : parse(t.value);
+    if (text || v || d.k === 'weight' || d.k === 'rest') list[d.e] = cleanExercise({ ...list[d.e], [d.k]: v ?? 0 });
+  }
+  save();
+  if (d.in === 'weight' || d.in === 'chosen') return render();
+  // В форме экран не перерисовываем, чтобы не сбить фокус, только возвращаем проверенное значение
+  if (d.in === 'ex') {
+    const e = state.days[d.d].ex[d.e];
+    t.closest('.form').querySelectorAll('[data-k]').forEach(i => { const v = e[i.dataset.k]; i.value = typeof v === 'number' ? fmt(v) : v ?? ''; });
+    const s = t.closest('details').querySelectorAll('summary span'); s[0].textContent = e.name; s[1].textContent = `${e.sets} × ${e.min}–${e.max}`;
+  }
+});
+document.addEventListener('toggle', ev => { const id = ev.target.dataset?.id; if (id) ev.target.open ? open.add(id) : open.delete(id); }, true);
+
+const probe = ev => {
+  const svg = ev.target.closest?.('#chart');
+  if (!svg) return;
+  const b = svg.getBoundingClientRect(), x = (ev.clientX - b.left) / b.width * 340;
+  let k = 0; points.forEach((p, i) => { if (Math.abs(p.x - x) < Math.abs(points[k].x - x)) k = i; });
+  $('#read').textContent = points[k].t;
+  svg.querySelectorAll('.dot').forEach((c, i) => c.classList.toggle('on', i === k));
+};
+document.addEventListener('pointermove', probe);
+document.addEventListener('pointerdown', probe);
+
+render();
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
