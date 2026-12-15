@@ -27,5 +27,10 @@ test('вес не уходит в ноль', () => { assert.equal(lower(2.5, 2.5
 test('разминка', () => assert.deepEqual(warmup(40, 2.5), [{ weight: 20, reps: 10 }, { weight: 27.5, reps: 5 }]));
 test('копия проверяется', () => {
   assert.throws(() => cleanState({}));
-  assert.equal(cleanState({ days: defaultDays(), log: [], next: 9 }).next, 1);
+  assert.equal(cleanState({ days: defaultDays(), log: [], next: 9 }).next, 3);
+});
+test('программа: id не повторяются', () => {
+  const ids = defaultDays().flatMap(d => d.ex.map(e => e.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(defaultDays().length, 4);
 });

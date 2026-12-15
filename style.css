@@ -14,7 +14,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .main{width:100%;background:var(--pin);color:var(--pinink);min-height:54px;font-size:17px}
 .bad{color:var(--bad)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.days{margin:16px 0}.days button{flex:1}
+.days{margin:16px 0}.days button{flex:1 1 40%}
 [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .card{background:var(--card);border-radius:12px;padding:16px;margin:12px 0}
 .weight{display:flex;align-items:center;gap:8px;margin:12px 0}
@@ -43,7 +43,7 @@ select,.form input,.form textarea,.title{width:100%;min-height:44px;background:v
 .form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .form label{font-size:14px;color:var(--soft);min-width:0}.form .wide{grid-column:1/-1}
 .form input[type=checkbox]{width:22px;min-height:22px;vertical-align:middle;margin-right:8px}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600}summary .soft{white-space:nowrap}
 .facts{display:flex;gap:28px;margin:16px 0}.facts b{display:block;font-size:28px;line-height:1.1}
 svg{display:block;width:100%;touch-action:pan-y;margin-top:8px}
 svg text{fill:var(--soft);font-size:11px}.grid{stroke:var(--line);stroke-width:1}

@@ -14,12 +14,21 @@ let state = load(), tab = 'train', result = null, chosen = null, timer = null, a
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const s = JSON.parse(raw), c = cleanState(s); c.draft = s.draft || null; return c; }
+    if (raw) { const s = JSON.parse(raw), c = cleanState(s); c.draft = s.draft || null;
+      // Старая программа на 2 дня, по которой ещё не занимались, меняется сама
+      if (!c.log.length && !c.draft && c.days.map(d => d.id).join() === 'a,b') useDefault(c);
+      return c; }
   } catch (e) {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
   return { v: 1, days: defaultDays(), log: [], next: 0, draft: null };
+}
+function useDefault(s) {
+  const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
+  s.days = defaultDays();
+  s.days.flatMap(d => d.ex).forEach(e => { const o = old.get(e.id); if (o) { e.weight = o.weight; e.stop = o.stop; } });
+  s.next = 0;
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
@@ -68,9 +77,10 @@ function trainView() {
     <p class="soft">${esc(r.why)}</p></section>`).join('')}<button class="main" data-act="closeResult">Понятно</button>`;
   if (!state.draft) {
     const d = state.days[state.next], last = state.log.at(-1);
-    const early = last && Date.now() - last.date < 1.6 * DAY_MS;
+    const before = state.log.at(-2), now = Date.now();
+    const early = last && (now - last.date < 0.6 * DAY_MS || (before && now - before.date < 2.6 * DAY_MS));
     return `<h1>${esc(d.name)}</h1><p class="soft">${last ? `Прошлая тренировка: ${day(last.date)}` : 'Первая тренировка. Вес подбери так, чтобы в запасе оставалось 3 повтора.'}</p>
-    ${early ? '<p class="alert">Прошло меньше двух дней. Лучше отдохнуть ещё день.</p>' : ''}
+    ${early ? '<p class="alert">Ты уже занимался в последние дни. Сегодня лучше отдохнуть.</p>' : ''}
     <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>
     <section class="card">${d.ex.map(e => `<p><b>${esc(e.name)}</b><br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></p>`).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
     <button class="main" data-act="start">Начать тренировку</button>`;
@@ -138,7 +148,7 @@ function chart(h) {
 
 function programView() {
   const lock = state.draft ? '<p class="alert">Идёт тренировка. Закончи её, чтобы менять программу.</p>' : '';
-  return `<h1>Программа</h1><p class="soft">Дни идут по очереди. 2–3 тренировки в неделю, между ними хотя бы день отдыха.</p>${lock}
+  return `<h1>Программа</h1><p class="soft">Дни идут по очереди. 4 раза в неделю: пн, вт, чт, пт. Пропустил день, просто продолжи со следующего, навёрстывать не надо.</p>${lock}
   ${lock ? '' : state.days.map((d, di) => `<section class="card"><input class="title" data-in="dayName" data-d="${di}" value="${esc(d.name)}" maxlength="60" aria-label="Название дня">
     ${d.ex.map((e, ei) => `<details data-id="${esc(e.id)}" ${open.has(e.id) ? 'open' : ''}><summary><span>${esc(e.name)}</span><span class="soft">${e.sets} × ${e.min}–${e.max}</span></summary>
       <div class="form">${[['name', 'Название', 1], ['note', 'Подсказка', 1], ['sets', 'Подходы'], ['weight', 'Следующий вес, кг'], ['min', 'Повторы от'], ['max', 'Повторы до'], ['step', 'Шаг веса, кг'], ['rest', 'Отдых, секунд']].map(([k, t, wide]) =>
@@ -147,7 +157,7 @@ function programView() {
       ${e.stop ? `<div class="wide"><button data-act="unstop" data-d="${di}" data-e="${ei}">Снять отметку о боли</button></div>` : ''}
       <div class="row wide"><button data-act="up" data-d="${di}" data-e="${ei}" ${ei ? '' : 'disabled'}>Выше</button>
       <button class="bad" data-act="delEx" data-d="${di}" data-e="${ei}">${armed === `delEx${di}-${ei}` ? 'Точно убрать?' : 'Убрать'}</button></div></div></details>`).join('')}
-    <div class="row"><button data-act="addEx" data-d="${di}">Добавить упражнение</button>${state.days.length > 1 ? `<button class="bad" data-act="delDay" data-d="${di}">${armed === 'delDay' + di ? 'Точно удалить?' : 'Удалить день'}</button>` : ''}</div></section>`).join('') + '<button data-act="addDay">Добавить день</button>'}
+    <div class="row"><button data-act="addEx" data-d="${di}">Добавить упражнение</button>${state.days.length > 1 ? `<button class="bad" data-act="delDay" data-d="${di}">${armed === 'delDay' + di ? 'Точно удалить?' : 'Удалить день'}</button>` : ''}</div></section>`).join('') + `<div class="row"><button data-act="addDay">Добавить день</button><button class="bad" data-act="default">${armed === 'default' ? 'Точно заменить?' : 'Вернуть программу на 4 дня'}</button></div>`}
   <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель.</p>
     <div class="row"><button data-act="export">Скачать копию</button><button data-act="import">Загрузить копию</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden></section>`;
@@ -204,6 +214,7 @@ const acts = {
   unstop(d) { state.days[d.d].ex[d.e].stop = false; },
   delEx(d) { if (confirmTap(`delEx${d.d}-${d.e}`)) state.days[d.d].ex.splice(+d.e, 1); },
   addDay() { state.days.push({ id: uid(), name: `День ${state.days.length + 1}`, ex: [] }); },
+  default() { if (confirmTap('default')) { useDefault(state); toast('Программа заменена, история на месте'); } },
   delDay(d) { if (confirmTap('delDay' + d.d)) { state.days.splice(+d.d, 1); state.next = 0; } },
   export() {
     const a = document.createElement('a');
