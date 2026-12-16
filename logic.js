@@ -86,5 +86,26 @@ export function cleanState(s) {
       feel: FEELS.includes(i.feel) ? i.feel : 'ok'
     }))
   })).sort((a, b) => a.date - b.date);
-  return { v: 1, days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+  return { v: 1, week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+}
+
+export const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// Раскладывает дни программы по выбранным дням недели, начиная с сегодня. Пропуски не копятся: план просто сдвигается
+export function schedule(state, until, now = new Date()) {
+  const out = new Map();
+  state.log.forEach((s, i) => out.set(dateKey(new Date(s.date)), { done: true, log: i }));
+  let n = state.next;
+  for (let d = new Date(now.getFullYear(), now.getMonth(), now.getDate()); d <= until; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const k = dateKey(d);
+    if (out.has(k) || !state.week.includes(d.getDay())) continue;
+    out.set(k, { done: false, day: n });
+    n = (n + 1) % state.days.length;
+  }
+  return out;
+}
+export const WEEK = [1, 2, 4, 5];
+export function cleanWeek(w) {
+  const r = Array.isArray(w) ? [...new Set(w.filter(x => Number.isInteger(x) && x >= 0 && x < 7))] : WEEK.slice();
+  return r.length ? r.sort() : WEEK.slice();
 }

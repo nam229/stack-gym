@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, plan, warmup, lower, cleanState, DAY_MS } from '../logic.js';
+import { decide, plan, warmup, lower, cleanState, schedule, cleanWeek, DAY_MS } from '../logic.js';
 import { defaultDays } from '../program.js';
 const ex = { sets: 3, min: 8, max: 12, step: 2.5, weight: 40 };
 const it = (reps, feel = 'ok', weight = 40) => ({ reps, feel, weight });
@@ -34,3 +34,12 @@ test('программа: id не повторяются', () => {
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(defaultDays().length, 4);
 });
+test('календарь: дни по очереди, сделанное не двигается', () => {
+  const now = new Date(2026, 11, 16), log = [{ date: new Date(2026, 11, 15, 19).getTime(), day: 'a', items: [] }];
+  const m = schedule({ days: defaultDays(), week: [1, 2, 4, 5], next: 1, log }, new Date(2026, 11, 31), now);
+  assert.equal(m.get('2026-12-15').done, true);
+  assert.equal(m.has('2026-12-14'), false);
+  assert.deepEqual(['17', '18', '21', '22', '24'].map(d => m.get('2026-12-' + d).day), [1, 2, 3, 0, 1]);
+  assert.equal(m.has('2026-12-16'), false);
+});
+test('дни недели проверяются', () => { assert.deepEqual(cleanWeek(['x', 9]), [1, 2, 4, 5]); assert.deepEqual(cleanWeek([5, 1, 1]), [1, 5]); });

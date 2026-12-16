@@ -1,5 +1,6 @@
-import { decide, plan, warmup, historyOf, cleanExercise, cleanState, DAY_MS } from './logic.js';
+import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, dateKey, WEEK, DAY_MS } from './logic.js';
 import { defaultDays } from './program.js';
+import { baseId, mediaOf } from './media.js';
 
 const KEY = 'stack-gym:v1';
 const $ = s => document.querySelector(s);
@@ -22,7 +23,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
@@ -69,6 +70,72 @@ function finish() {
   state.draft = null; result = out; stopTimer();
 }
 
+/* Свои фото тренажёров лежат в IndexedDB этого браузера */
+const photos = new Map();
+let photoFor = null;
+const db = new Promise((ok, no) => {
+  const q = indexedDB.open('stack-gym', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('photos');
+  q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+});
+const store = (mode, fn) => db.then(d => new Promise((ok, no) => {
+  const t = d.transaction('photos', mode), q = fn(t.objectStore('photos'));
+  t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error);
+}));
+function setPhoto(id, blob) {
+  if (photos.has(id)) URL.revokeObjectURL(photos.get(id));
+  blob ? photos.set(id, URL.createObjectURL(blob)) : photos.delete(id);
+}
+async function loadPhotos() {
+  const keys = await store('readonly', s => s.getAllKeys()), vals = await store('readonly', s => s.getAll());
+  keys.forEach((k, i) => setPhoto(k, vals[i]));
+  if (keys.length) render();
+}
+// Уменьшаем и пересохраняем: так из файла пропадают геометка и прочие метаданные
+async function shrink(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('photo')), 'image/jpeg', 0.82));
+}
+
+function guide(ex) {
+  const m = mediaOf(ex.id), own = photos.get(baseId(ex.id)), p = m.photo;
+  const url = m.yt ? `https://www.youtube.com/watch?v=${m.yt}` : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(ex.name + ' техника');
+  return `<div class="guide">${own ? `<img src="${own}" alt="Твоё фото: ${esc(ex.name)}">`
+    : p ? `<figure><img src="${p.src}" alt="${esc(ex.name)}" loading="lazy"><figcaption>Пример, в твоём зале тренажёр может отличаться. Фото: <a href="${p.page}" target="_blank" rel="noopener noreferrer">${esc(p.author)}</a>, <a href="${p.licUrl}" target="_blank" rel="noopener noreferrer">${p.lic}</a>, уменьшено</figcaption></figure>`
+    : '<p class="soft">Фото пока нет. Сними тренажёр в своём зале.</p>'}
+    ${ex.note ? `<p>${esc(ex.note)}</p>` : ''}${m.tip ? `<p class="soft">${esc(m.tip)}</p>` : ''}
+    <div class="row"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ ${m.yt ? `Техника: ${esc(m.by)}` : 'Найти технику на YouTube'}</a>
+    <button data-act="photo" data-v="${esc(baseId(ex.id))}">${own ? 'Заменить фото' : 'Добавить своё фото'}</button>
+    ${own ? `<button class="bad" data-act="delPhoto" data-v="${esc(baseId(ex.id))}">Убрать фото</button>` : ''}</div></div>`;
+}
+const fold = (key, head, body) => `<details data-id="${esc(key)}" ${open.has(key) ? 'open' : ''}><summary>${head}</summary>${body}</details>`;
+
+/* Календарь */
+let monthShift = 0, picked = null;
+const letter = (d, i) => d.name.match(/^День\s+(\S)/i)?.[1] ?? String(i + 1);
+function calendar() {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + monthShift, 1), last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+  const plan = schedule(state, last, now), today = dateKey(now), cells = Array((first.getDay() + 6) % 7).fill('<span></span>');
+  for (let n = 1; n <= last.getDate(); n++) {
+    const d = new Date(first.getFullYear(), first.getMonth(), n), k = dateKey(d), p = plan.get(k);
+    const idx = p?.done ? state.days.findIndex(x => x.id === state.log[p.log].day) : p?.day;
+    const mark = !p ? '' : idx >= 0 ? letter(state.days[idx], idx) : '✓';
+    const label = `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}${p ? `, ${p.done ? 'сделано: ' + state.log[p.log].dayName : 'план: ' + state.days[p.day].name}` : ', отдых'}`;
+    cells.push(`<button class="day ${p ? p.done ? 'was' : 'plan' : ''}" data-act="calDay" data-v="${k}" aria-pressed="${picked === k}" ${k === today ? 'aria-current="date"' : ''} aria-label="${esc(label)}">${n}<i>${esc(mark)}</i></button>`);
+  }
+  let info = '<p class="soft">Жёлтым отмечены сделанные тренировки, рамкой запланированные. Нажми на день.</p>';
+  if (picked?.startsWith(dateKey(first).slice(0, 7))) {
+    const p = plan.get(picked), s = p?.done && state.log[p.log], [y, m, n] = picked.split('-').map(Number);
+    const title = new Date(y, m - 1, n).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+    info = `<div class="info" role="status"><b>${esc(title)}</b>${s ? `<p>${esc(s.dayName)}, сделано</p><p class="soft">${s.items.map(i => `${esc(i.name)}: ${fmt(i.weight)} кг, ${i.reps.map(r => r ?? '—').join(' / ')}`).join('<br>')}</p>`
+      : p ? `<p>${esc(state.days[p.day].name)}</p><p class="soft">${state.days[p.day].ex.map(e => esc(e.name)).join('<br>')}</p>` : '<p>Отдых</p>'}</div>`;
+  }
+  return `<section class="card"><div class="month"><button data-act="cal" data-v="-1" aria-label="Прошлый месяц">‹</button><h2>${esc(first.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }))}</h2><button data-act="cal" data-v="1" aria-label="Следующий месяц">›</button></div>
+    <div class="cal">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(x => `<span class="wd">${x}</span>`).join('')}${cells.join('')}</div>${info}</section>`;
+}
+
 /* Экраны */
 function trainView() {
   if (result) return `<h1>Готово</h1><p class="soft">Вот что будет в следующий раз.</p>${result.map(r => `
@@ -82,8 +149,9 @@ function trainView() {
     return `<h1>${esc(d.name)}</h1><p class="soft">${last ? `Прошлая тренировка: ${day(last.date)}` : 'Первая тренировка. Вес подбери так, чтобы в запасе оставалось 3 повтора.'}</p>
     ${early ? '<p class="alert">Ты уже занимался в последние дни. Сегодня лучше отдохнуть.</p>' : ''}
     <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>
-    <section class="card">${d.ex.map(e => `<p><b>${esc(e.name)}</b><br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></p>`).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
-    <button class="main" data-act="start">Начать тренировку</button>`;
+    <button class="main" data-act="start">Начать тренировку</button>
+    <section class="card list">${d.ex.map(e => fold('home:' + e.id, `<span>${esc(e.name)}<br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></span>`, guide(e))).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
+    ${calendar()}`;
   }
   return `<h1>${esc(draftDay()?.name)}</h1><p class="soft">При боли останови подход и отметь «Боль».</p>
     ${state.draft.items.map(exerciseCard).join('')}
@@ -97,7 +165,7 @@ function exerciseCard(it, n) {
   const last = historyOf(state.log, ex.id).at(-1), warm = ex.warm ? warmup(it.weight, ex.step) : [];
   return `<section class="card ${ex.stop ? 'alert' : ''}"><h2>${esc(ex.name)}</h2>
     ${ex.stop ? '<p class="bad">Боль была два раза подряд. Пропусти и покажись врачу.</p>' : ''}
-    <p class="soft">${esc(ex.note)}</p>${it.note ? `<p><b>${esc(it.note)}</b></p>` : ''}
+    ${fold('train:' + ex.id, '<span>Фото и техника</span>', guide(ex))}${it.note ? `<p><b>${esc(it.note)}</b></p>` : ''}
     <div class="weight"><button data-act="w" data-n="${n}" data-v="-1" aria-label="Меньше вес">−</button>
       <input inputmode="decimal" data-in="weight" data-n="${n}" value="${it.weight == null ? '' : fmt(it.weight)}" placeholder="?" aria-label="Вес, кг"><span>кг</span>
       <button data-act="w" data-n="${n}" data-v="1" aria-label="Больше вес">+</button></div>
@@ -148,7 +216,8 @@ function chart(h) {
 
 function programView() {
   const lock = state.draft ? '<p class="alert">Идёт тренировка. Закончи её, чтобы менять программу.</p>' : '';
-  return `<h1>Программа</h1><p class="soft">Дни идут по очереди. 4 раза в неделю: пн, вт, чт, пт. Пропустил день, просто продолжи со следующего, навёрстывать не надо.</p>${lock}
+  return `<h1>Программа</h1><p class="soft">Дни идут по очереди. Пропустил, просто продолжи со следующего: календарь сдвинется сам.</p>${lock}
+  <section class="card"><h2>Дни тренировок</h2><div class="week">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<button data-act="week" data-v="${w}" aria-pressed="${state.week.includes(w)}">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][i]}</button>`).join('')}</div></section>
   ${lock ? '' : state.days.map((d, di) => `<section class="card"><input class="title" data-in="dayName" data-d="${di}" value="${esc(d.name)}" maxlength="60" aria-label="Название дня">
     ${d.ex.map((e, ei) => `<details data-id="${esc(e.id)}" ${open.has(e.id) ? 'open' : ''}><summary><span>${esc(e.name)}</span><span class="soft">${e.sets} × ${e.min}–${e.max}</span></summary>
       <div class="form">${[['name', 'Название', 1], ['note', 'Подсказка', 1], ['sets', 'Подходы'], ['weight', 'Следующий вес, кг'], ['min', 'Повторы от'], ['max', 'Повторы до'], ['step', 'Шаг веса, кг'], ['rest', 'Отдых, секунд']].map(([k, t, wide]) =>
@@ -158,13 +227,14 @@ function programView() {
       <div class="row wide"><button data-act="up" data-d="${di}" data-e="${ei}" ${ei ? '' : 'disabled'}>Выше</button>
       <button class="bad" data-act="delEx" data-d="${di}" data-e="${ei}">${armed === `delEx${di}-${ei}` ? 'Точно убрать?' : 'Убрать'}</button></div></div></details>`).join('')}
     <div class="row"><button data-act="addEx" data-d="${di}">Добавить упражнение</button>${state.days.length > 1 ? `<button class="bad" data-act="delDay" data-d="${di}">${armed === 'delDay' + di ? 'Точно удалить?' : 'Удалить день'}</button>` : ''}</div></section>`).join('') + `<div class="row"><button data-act="addDay">Добавить день</button><button class="bad" data-act="default">${armed === 'default' ? 'Точно заменить?' : 'Вернуть программу на 4 дня'}</button></div>`}
-  <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель.</p>
+  <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель. Свои фото в неё не входят.</p>
     <div class="row"><button data-act="export">Скачать копию</button><button data-act="import">Загрузить копию</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden></section>`;
 }
 
 function render() {
   $('#app').innerHTML = { train: trainView, stats: statsView, program: programView }[tab]();
+  $('nav').dataset.tab = tab;
   document.querySelectorAll('nav button').forEach(b => b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
 
@@ -194,6 +264,15 @@ const confirmTap = key => { if (armed === key) { armed = null; return true; } ar
 
 const acts = {
   tab(d) { tab = d.v; scrollTo(0, 0); },
+  cal(d) { monthShift += +d.v; picked = null; },
+  calDay(d) { picked = picked === d.v ? null : d.v; },
+  week(d) {
+    const w = +d.v, has = state.week.includes(w);
+    if (has && state.week.length === 1) return toast('Нужен хотя бы один день');
+    state.week = has ? state.week.filter(x => x !== w) : [...state.week, w].sort();
+  },
+  photo(d) { photoFor = d.v; $('#photo').click(); return false; },
+  delPhoto(d) { store('readwrite', s => s.delete(d.v)).then(() => { setPhoto(d.v, null); render(); }, () => toast('Не удалось убрать фото')); return false; },
   pick(d) { state.next = +d.v; },
   start() { start(); scrollTo(0, 0); },
   finish() { finish(); scrollTo(0, 0); },
@@ -245,6 +324,13 @@ document.addEventListener('change', async ev => {
     catch { toast('Файл не подошёл, данные не изменились'); }
     return render();
   }
+  if (t.id === 'photo') {
+    const f = t.files[0], id = photoFor; t.value = '';
+    if (!f || !id) return;
+    try { const b = await shrink(f); await store('readwrite', s => s.put(b, id)); setPhoto(id, b); render(); toast('Фото сохранено на этом устройстве'); }
+    catch { toast('Не удалось сохранить это фото'); }
+    return;
+  }
   if (!d.in) return;
   if (d.in === 'weight') state.draft.items[d.n].weight = parse(t.value);
   if (d.in === 'chosen') chosen = t.value;
@@ -278,5 +364,6 @@ document.addEventListener('pointermove', probe);
 document.addEventListener('pointerdown', probe);
 
 render();
+loadPhotos().catch(() => {});
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');

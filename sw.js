@@ -1,6 +1,6 @@
 // После правок в файлах увеличь номер версии, иначе телефон покажет старую копию
-const PREFIX = 'stack-gym-', CACHE = PREFIX + '2';
-const FILES = ['./', './index.html', './style.css', './app.js', './logic.js', './program.js', './manifest.webmanifest', './icons/180.png', './icons/192.png', './icons/512.png'];
+const PREFIX = 'stack-gym-', CACHE = PREFIX + '3';
+const FILES = ['./', './index.html', './style.css', './app.js', './logic.js', './program.js', './media.js', './photos/bench.jpg', './photos/pecdeck.jpg', './photos/press.jpg', './photos/shoulder.jpg', './manifest.webmanifest', './icons/180.png', './icons/192.png', './icons/512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

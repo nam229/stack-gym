@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#e6e9ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#12171a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#dfe8ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1216" media="(prefers-color-scheme: dark)">
 <title>Стек</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/192.png">
@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
+<div class="back" aria-hidden="true"></div>
 <main id="app"></main>
 <div id="timer" hidden><output id="left"></output><button data-act="more">+30 с</button><button data-act="stopTimer">Хватит</button></div>
 <nav aria-label="Разделы">
@@ -22,6 +23,7 @@
 <button data-act="tab" data-v="stats">Прогресс</button>
 <button data-act="tab" data-v="program">Программа</button>
 </nav>
+<input type="file" id="photo" accept="image/*" hidden>
 <div id="toast" role="status"></div>
 <script type="module" src="./app.js"></script>
 </body>
