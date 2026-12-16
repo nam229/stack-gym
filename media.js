@@ -5,6 +5,7 @@ const pecdeck = photo('pecdeck', 'Aliva Sahoo', BY4, 'Pec_deck_Fly.jpg');
 const TT = 'Твой тренер';
 const media = {
   bench: { photo: photo('bench', 'GeorgeStepanek', BY3, 'SmithMachineBenchPress.JPG'), yt: '5AiX73QE0ZQ', by: TT, tip: 'В ролике широкий хват. Бери средний, чуть шире плеч.' },
+  incline: { photo: photo('incline', 'Aliva Sahoo', BY4, 'Bench_press_Machine.jpg'), yt: '17_r46dtxkY', by: TT },
   fly: { photo: pecdeck, yt: 'eOxRFx8LBng', by: TT },
   press: { photo: photo('press', 'Aliva Sahoo', BY4, 'Chest_Incline.jpg'), yt: 'QJU4r965EuU', by: TT },
   shoulder: { photo: photo('shoulder', 'GeorgeStepanek', BY3, 'ShoulderPressMachineExercise.JPG'), yt: 'X4XraPxdpHg', by: TT },

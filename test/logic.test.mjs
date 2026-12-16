@@ -65,13 +65,20 @@ test('кардио не попадает на силовую', () => {
   const now = new Date(2026, 11, 16), plan = schedule({ days: defaultDays(), week: [6], next: 0, log: [] }, new Date(2026, 11, 20), now);
   assert.deepEqual([...cardioPlan(cleanCardio(), plan, new Date(2026, 11, 20), now).keys()], ['2026-12-20']);
 });
-test('на грудь 10 подходов, на спину не меньше 10, старая программа обновляется', () => {
+test('подходы в неделю по мышцам, старая программа обновляется', () => {
   const sum = ids => defaultDays().flatMap(d => d.ex).filter(e => ids.includes(e.id)).reduce((a, e) => a + e.sets, 0);
-  assert.equal(sum(['bench', 'fly', 'press']), 10);
-  assert.ok(sum(['pulldown', 'row', 'pulldown2', 'row2']) >= 10);
-  const old = defaultDays(); old[2].ex[0].sets = 3;
-  assert.equal(cleanState({ days: old, log: [] }).days[2].ex[0].sets, 4);
-  assert.equal(cleanState({ pv: 2, days: old, log: [] }).days[2].ex[0].sets, 3);
+  assert.equal(sum(['bench', 'fly', 'press', 'incline']), 11); assert.equal(sum(['lateral', 'lateral2']), 8); assert.equal(sum(['rear', 'rear2']), 6); assert.equal(sum(['pushdown', 'pushdown2']), 6);
+  assert.ok(sum(['pulldown', 'row', 'pulldown2', 'row2']) >= 12);
+  const old = defaultDays(), set = (id, n) => { old.flatMap(d => d.ex).find(e => e.id === id).sets = n; };
+  old[2].ex = old[2].ex.filter(e => e.id !== 'incline');
+  Object.entries({ lateral: 3, lateral2: 2, pushdown: 2, row2: 5, rear2: 2, press: 4 }).forEach(([i, n]) => set(i, n));
+  const up = cleanState({ pv: 5, days: old, log: [] }).days.flatMap(d => d.ex), want = defaultDays().flatMap(d => d.ex);
+  assert.deepEqual(up.map(e => e.id), want.map(e => e.id));
+  assert.equal(up.find(e => e.id === 'row2').sets, 5);
+  assert.deepEqual(up.filter(e => e.id !== 'row2').map(e => e.sets), want.filter(e => e.id !== 'row2').map(e => e.sets));
+  set('press', 3);
+  assert.deepEqual(cleanState({ days: old, log: [] }).days[2].ex.map(e => e.sets).slice(0, 2), [3, 2]);
+  assert.equal(cleanState({ pv: 6, days: old, log: [] }).days[2].ex[0].id, 'press');
 });
 test('цель: линия плана, прогноз и проверка данных', () => {
   const g = { from: 40, fromDate: 0, weight: 50, date: 100 };
@@ -86,7 +93,7 @@ test('старые тренажёры заменяются, история це�
     log: [{ date: 1, day: 'a', items: [{ id: 'triceps', name: 'x', weight: 20, reps: [10] }] }] });
   const r = cleanState(mk());
   assert.deepEqual(r.days[0].ex.map(e => e.id), ['pushdown', 'pullover']);
-  assert.equal(r.days[0].ex[0].weight, null); assert.equal(r.log[0].items[0].id, 'triceps'); assert.equal(r.pv, 5);
+  assert.equal(r.days[0].ex[0].weight, null); assert.equal(r.log[0].items[0].id, 'triceps'); assert.equal(r.pv, 6);
   const d = cleanState({ ...mk(), draft: {} });
   assert.equal(d.days[0].ex[0].id, 'triceps'); assert.equal(d.pv, 2);
 });

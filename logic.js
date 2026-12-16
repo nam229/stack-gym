@@ -101,13 +101,23 @@ export function cleanState(s) {
     const fresh = new Map(defaultDays().flatMap(d => d.ex).map(e => [e.id, e]));
     days.forEach(d => { d.ex = d.ex.map(e => Object.hasOwn(SWAP, e.id) && (e.name === 'Пуловер в тренажёре' || e.name === 'Разгибание рук в тренажёре') ? cleanExercise({ ...fresh.get(SWAP[e.id]), sets: e.sets }) : e); });
   }
+  // Версия 6: верх груди и больше работы на средние дельты. Меняем только подходы, которые не правили вручную
+  if (upgrade && from < 6) {
+    const base = defaultDays().flatMap(d => d.ex), was = { lateral: 3, lateral2: 2, pushdown: 2, row2: 2, rear2: 2, press: 4 };
+    const has = days.some(d => d.ex.some(e => e.id === 'incline'));
+    days.forEach(d => {
+      const at = d.ex.findIndex(e => e.id === 'press' && e.sets === was.press);
+      d.ex.forEach(e => { if (Object.hasOwn(was, e.id) && e.sets === was[e.id] && (e.id !== 'press' || !has)) e.sets = base.find(b => b.id === e.id).sets; });
+      if (at >= 0 && !has) d.ex.splice(at, 0, cleanExercise(base.find(b => b.id === 'incline')));
+    });
+  }
   let week = cleanWeek(s.week), cardio = cleanCardio(s.cardio);
   // Версия 5: силовые вт, ср, пт, сб, кардио вс и пн. Расписание, которое меняли вручную, не трогаем
   if (upgrade && from < 5) {
     if (['1,2,4,5', '2,4,5,6'].includes(week.join())) week = WEEK.slice();
     if (['0,6', '0'].includes(cardio.days.slice().sort().join())) cardio.days = [0, 1];
   }
-  return { v: 1, pv: upgrade ? 5 : from, auto: s.auto !== false, cardio, goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week, days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+  return { v: 1, pv: upgrade ? 6 : from, auto: s.auto !== false, cardio, goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week, days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
 }
 
 export const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

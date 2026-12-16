@@ -15,3 +15,4 @@ Wikimedia Commons, уменьшены. Лицензии фото действу�
 - `press.jpg`: [Chest Incline](https://commons.wikimedia.org/wiki/File:Chest_Incline.jpg), Aliva Sahoo, CC BY-SA 4.0
 - `pulldown.jpg`: [PulldownMachineExercise](https://commons.wikimedia.org/wiki/File:PulldownMachineExercise.JPG), GeorgeStepanek (автор указан предположительно), CC BY-SA 3.0
 - `pushdown.jpg`: [CableMachinePushdown](https://commons.wikimedia.org/wiki/File:CableMachinePushdown.JPG), GeorgeStepanek (автор указан предположительно), CC BY-SA 3.0
+- `incline.jpg`: [Bench press Machine](https://commons.wikimedia.org/wiki/File:Bench_press_Machine.jpg), Aliva Sahoo, CC BY-SA 4.0

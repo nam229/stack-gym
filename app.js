@@ -2,7 +2,7 @@ import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, c
 import { defaultDays } from './program.js';
 import { baseId, mediaOf } from './media.js';
 
-const VERSION = 8; // то же число, что в sw.js
+const VERSION = 9; // то же число, что в sw.js
 
 const KEY = 'stack-gym:v1';
 const $ = s => document.querySelector(s);
@@ -25,7 +25,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, pv: 5, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 6, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
