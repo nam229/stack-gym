@@ -23,7 +23,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, pv: 3, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 4, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
@@ -160,8 +160,8 @@ function trainView() {
     <p class="soft">${esc(r.why)}</p></section>`).join('')}<button class="main" data-act="closeResult">Понятно</button>`;
   if (!state.draft) {
     const d = state.days[state.next], last = state.log.at(-1);
-    const before = state.log.at(-2), now = Date.now();
-    const early = last && (now - last.date < 0.6 * DAY_MS || (before && now - before.date < 2.6 * DAY_MS));
+    const before = state.log.at(-2), third = state.log.at(-3), now = Date.now(), usual = state.week.includes(new Date().getDay());
+    const early = last && (now - last.date < 0.6 * DAY_MS || (!usual && before && now - before.date < 2.6 * DAY_MS) || (third && now - third.date < 3.6 * DAY_MS));
     return `<h1>${esc(d.name)}</h1><p class="soft">${last ? `Прошлая тренировка: ${day(last.date)}` : 'Первая тренировка. Вес подбери так, чтобы в запасе оставалось 3 повтора.'}</p>
     ${early ? '<p class="alert">Ты уже занимался в последние дни. Сегодня лучше отдохнуть.</p>' : ''}
     <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>

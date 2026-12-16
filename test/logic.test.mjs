@@ -42,7 +42,7 @@ test('календарь: дни по очереди, сделанное не д
   assert.deepEqual(['17', '18', '21', '22', '24'].map(d => m.get('2026-12-' + d).day), [1, 2, 3, 0, 1]);
   assert.equal(m.has('2026-12-16'), false);
 });
-test('дни недели проверяются', () => { assert.deepEqual(cleanWeek(['x', 9]), [1, 2, 4, 5]); assert.deepEqual(cleanWeek([5, 1, 1]), [1, 5]); });
+test('дни недели проверяются', () => { assert.deepEqual(cleanWeek(['x', 9]), [2, 4, 5, 6]); assert.deepEqual(cleanWeek([5, 1, 1]), [1, 5]); });
 test('выключенное автоувеличение только подсказывает, боль всё равно снижает', () => {
   const r = decide(ex, it([12, 12, 12]), [], false);
   assert.equal(r.weight, 40); assert.equal(r.ready, true);
@@ -86,7 +86,15 @@ test('старые тренажёры заменяются, история це�
     log: [{ date: 1, day: 'a', items: [{ id: 'triceps', name: 'x', weight: 20, reps: [10] }] }] });
   const r = cleanState(mk());
   assert.deepEqual(r.days[0].ex.map(e => e.id), ['pushdown', 'pullover']);
-  assert.equal(r.days[0].ex[0].weight, null); assert.equal(r.log[0].items[0].id, 'triceps'); assert.equal(r.pv, 3);
+  assert.equal(r.days[0].ex[0].weight, null); assert.equal(r.log[0].items[0].id, 'triceps'); assert.equal(r.pv, 4);
   const d = cleanState({ ...mk(), draft: {} });
   assert.equal(d.days[0].ex[0].id, 'triceps'); assert.equal(d.pv, 2);
+});
+test('расписание обновляется, а своё остаётся', () => {
+  const days = defaultDays(), up = x => cleanState({ pv: 3, days, log: [], ...x });
+  const a = up({ week: [1, 2, 4, 5], cardio: { days: [6, 0], min: 25 } });
+  assert.deepEqual(a.week, [2, 4, 5, 6]); assert.deepEqual(a.cardio.days, [0]); assert.equal(a.cardio.min, 25);
+  const b = up({ week: [1, 3], cardio: { days: [3] } });
+  assert.deepEqual(b.week, [1, 3]); assert.deepEqual(b.cardio.days, [3]);
+  assert.deepEqual(up({ pv: 4, week: [1, 2, 4, 5] }).week, [1, 2, 4, 5]);
 });
