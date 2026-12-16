@@ -10,7 +10,7 @@ export function lower(weight, step, part = 0.1) {
 }
 
 // history: прошлые записи этого упражнения, от старых к новым
-export function decide(ex, item, history = []) {
+export function decide(ex, item, history = [], auto = true) {
   const reps = item.reps.filter(r => r != null);
   const w = item.weight;
   const prev = history[history.length - 1];
@@ -24,6 +24,10 @@ export function decide(ex, item, history = []) {
   if (reps.length < ex.sets) return { weight: w, dir: 0, why: 'Не все подходы, вес прежний' };
   if (reps.every(r => r >= ex.max)) {
     if (item.feel === 'hard') return { weight: w, dir: 0, why: 'Верх диапазона взят, но тяжело. Закрепи этот вес' };
+    // Обычно вес поднимают на 2–10%. Если шаг тренажёра больше, сначала закрепляем результат ещё раз
+    const firm = prev && prev.weight === w && prev.feel === 'ok' && prev.reps.length >= ex.sets && prev.reps.every(r => r >= ex.max);
+    if (ex.step > w * 0.1 && !firm) return { weight: w, dir: 0, why: 'Шаг тренажёра для этого веса большой. Повтори так ещё раз, и вес вырастет' };
+    if (!auto) return { weight: w, dir: 0, ready: true, why: `Можно добавить ${String(ex.step).replace('.', ',')} кг. Автоувеличение выключено` };
     return { weight: clean(w + ex.step), dir: 1, why: `Все подходы по ${ex.max}, вес растёт` };
   }
   const weak = i => i.reps.filter(r => r != null).some(r => r < ex.min);
@@ -86,7 +90,9 @@ export function cleanState(s) {
       feel: FEELS.includes(i.feel) ? i.feel : 'ok'
     }))
   })).sort((a, b) => a.date - b.date);
-  return { v: 1, week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+  // Версия 2 программы: в жиме сидя 4 подхода, чтобы на грудь выходило 10 в неделю
+  if (!(s.pv >= 2)) days.flatMap(d => d.ex).forEach(e => { if (e.id === 'press' && e.sets === 3) e.sets = 4; });
+  return { v: 1, pv: 2, auto: s.auto !== false, cardio: cleanCardio(s.cardio), week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
 }
 
 export const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -109,3 +115,37 @@ export function cleanWeek(w) {
   const r = Array.isArray(w) ? [...new Set(w.filter(x => Number.isInteger(x) && x >= 0 && x < 7))] : WEEK.slice();
   return r.length ? r.sort() : WEEK.slice();
 }
+
+export function cleanCardio(c) {
+  const days = Array.isArray(c?.days) ? [...new Set(c.days.filter(x => Number.isInteger(x) && x >= 0 && x < 7))] : [6, 0];
+  return { on: c?.on !== false, days, min: Math.round(num(c?.min, 10, 45, 20)),
+    done: Array.isArray(c?.done) ? [...new Set(c.done.filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)))] : [] };
+}
+
+// Кардио не ставится на день силовой
+export function cardioPlan(cardio, plan, until, now = new Date()) {
+  const out = new Map(cardio.done.map(k => [k, true]));
+  if (cardio.on) for (let d = new Date(now.getFullYear(), now.getMonth(), now.getDate()); d <= until; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const k = dateKey(d);
+    if (cardio.days.includes(d.getDay()) && !plan.has(k) && !out.has(k)) out.set(k, false);
+  }
+  return out;
+}
+
+// Прогноз весов: считаем, что каждый раз выходит плюс повтор. Дальше 8 недель не гадаем
+export function forecast(state, plan, now = new Date()) {
+  const out = new Map(), sim = new Map(), end = now.getTime() + 56 * DAY_MS;
+  for (const [k, p] of [...plan].filter(([, p]) => !p.done).sort(([a], [b]) => a < b ? -1 : 1)) {
+    const [y, m, d] = k.split('-').map(Number), at = new Date(y, m - 1, d, 12).getTime();
+    if (at > end) break;
+    out.set(k, state.days[p.day].ex.map(ex => {
+      if (!sim.has(ex.id)) sim.set(ex.id, { weight: ex.weight, hist: historyOf(state.log, ex.id) });
+      const s = sim.get(ex.id), x = plan_({ ...ex, weight: s.weight }, s.hist, at), last = s.hist.at(-1);
+      const item = { weight: x.weight, reps: x.reps, feel: 'ok', date: at };
+      s.weight = decide(ex, item, s.hist, state.auto).weight; s.hist = [...s.hist, item];
+      return { name: ex.name, sets: ex.sets, weight: x.weight, reps: x.reps, stop: ex.stop, up: !!(last && x.weight > last.weight) };
+    }));
+  }
+  return out;
+}
+const plan_ = plan;

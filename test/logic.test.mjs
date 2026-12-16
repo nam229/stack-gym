@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, plan, warmup, lower, cleanState, schedule, cleanWeek, DAY_MS } from '../logic.js';
+import { decide, plan, warmup, lower, cleanState, schedule, cleanWeek, forecast, cardioPlan, cleanCardio, DAY_MS } from '../logic.js';
 import { defaultDays } from '../program.js';
 const ex = { sets: 3, min: 8, max: 12, step: 2.5, weight: 40 };
 const it = (reps, feel = 'ok', weight = 40) => ({ reps, feel, weight });
@@ -43,3 +43,33 @@ test('календарь: дни по очереди, сделанное не д
   assert.equal(m.has('2026-12-16'), false);
 });
 test('дни недели проверяются', () => { assert.deepEqual(cleanWeek(['x', 9]), [1, 2, 4, 5]); assert.deepEqual(cleanWeek([5, 1, 1]), [1, 5]); });
+test('выключенное автоувеличение только подсказывает, боль всё равно снижает', () => {
+  const r = decide(ex, it([12, 12, 12]), [], false);
+  assert.equal(r.weight, 40); assert.equal(r.ready, true);
+  assert.equal(decide(ex, it([12, 12, 12], 'pain'), [], false).weight, 35);
+});
+test('большой шаг требует закрепить результат', () => {
+  const x = it([12, 12, 12], 'ok', 10);
+  assert.equal(decide(ex, x).weight, 10);
+  assert.equal(decide(ex, x, [x]).weight, 12.5);
+});
+test('прогноз: вес растёт после верха диапазона, без авто стоит', () => {
+  const now = new Date(2026, 11, 16, 9), days = [{ id: 'a', name: 'А', ex: [{ ...ex, id: 'b', name: 'Ж' }] }];
+  const st = { days, week: [1], next: 0, log: [], auto: true }, m = schedule(st, new Date(2027, 2, 31), now);
+  const w = [...forecast(st, m, now).values()].map(x => x[0].weight);
+  assert.deepEqual(w, [40, 40, 40, 40, 40, 42.5, 42.5, 42.5]);
+  assert.ok([...forecast({ ...st, auto: false }, m, now).values()].every(x => x[0].weight === 40));
+  assert.equal(days[0].ex[0].weight, 40);
+});
+test('кардио не попадает на силовую', () => {
+  const now = new Date(2026, 11, 16), plan = schedule({ days: defaultDays(), week: [6], next: 0, log: [] }, new Date(2026, 11, 20), now);
+  assert.deepEqual([...cardioPlan(cleanCardio(), plan, new Date(2026, 11, 20), now).keys()], ['2026-12-20']);
+});
+test('на грудь 10 подходов, на спину не меньше 10, старая программа обновляется', () => {
+  const sum = ids => defaultDays().flatMap(d => d.ex).filter(e => ids.includes(e.id)).reduce((a, e) => a + e.sets, 0);
+  assert.equal(sum(['bench', 'fly', 'press']), 10);
+  assert.ok(sum(['pullover', 'row', 'pullover2', 'row2']) >= 10);
+  const old = defaultDays(); old[2].ex[0].sets = 3;
+  assert.equal(cleanState({ days: old, log: [] }).days[2].ex[0].sets, 4);
+  assert.equal(cleanState({ pv: 2, days: old, log: [] }).days[2].ex[0].sets, 3);
+});

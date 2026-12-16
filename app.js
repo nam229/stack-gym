@@ -1,4 +1,4 @@
-import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, dateKey, WEEK, DAY_MS } from './logic.js';
+import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, cardioPlan, cleanCardio, forecast, dateKey, WEEK, DAY_MS } from './logic.js';
 import { defaultDays } from './program.js';
 import { baseId, mediaOf } from './media.js';
 
@@ -23,7 +23,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 2, auto: true, cardio: cleanCardio(), week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
@@ -59,7 +59,7 @@ function finish() {
     const reps = it.reps.map((r, i) => it.done[i] ? r : null);
     if (!reps.some(r => r != null)) continue;
     const item = { id: ex.id, name: ex.name, weight: it.weight, reps, feel: it.feel };
-    const r = decide(ex, item, historyOf(state.log, ex.id));
+    const r = decide(ex, item, historyOf(state.log, ex.id), state.auto);
     out.push({ name: ex.name, from: it.weight, ...r });
     ex.weight = r.weight; ex.stop = !!r.stop;
     items.push(item);
@@ -112,28 +112,44 @@ function guide(ex) {
 }
 const fold = (key, head, body) => `<details data-id="${esc(key)}" ${open.has(key) ? 'open' : ''}><summary>${head}</summary>${body}</details>`;
 
+const toggle = (act, on, text) => `<button class="switch" role="switch" data-act="${act}" aria-checked="${on}"><span>${text}</span><i aria-hidden="true"></i></button>`;
+const autoToggle = () => toggle('auto', state.auto, 'Автоувеличение веса');
+const CARDIO = 'Спокойная ходьба по ровному, в темпе, при котором можешь говорить. Без бега, наклона и степпера. Только если врач разрешил нагрузку на ноги.';
+// Вырос ли вес хоть в одном упражнении по сравнению с прошлым разом
+const grew = i => state.log[i].items.some(x => { const b = historyOf(state.log.slice(0, i), x.id).at(-1); return b?.weight > 0 && x.weight > b.weight; });
+
 /* Календарь */
 let monthShift = 0, picked = null;
 const letter = (d, i) => d.name.match(/^День\s+(\S)/i)?.[1] ?? String(i + 1);
 function calendar() {
   const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + monthShift, 1), last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
-  const plan = schedule(state, last, now), today = dateKey(now), cells = Array((first.getDay() + 6) % 7).fill('<span></span>');
+  const plan = schedule(state, last, now), fc = forecast(state, plan, now), cardio = cardioPlan(state.cardio, plan, last, now), today = dateKey(now), cells = Array((first.getDay() + 6) % 7).fill('<span></span>');
   for (let n = 1; n <= last.getDate(); n++) {
     const d = new Date(first.getFullYear(), first.getMonth(), n), k = dateKey(d), p = plan.get(k);
+    const run = !p && cardio.has(k), ran = run && cardio.get(k), up = p && (p.done ? grew(p.log) : fc.get(k)?.some(x => x.up));
     const idx = p?.done ? state.days.findIndex(x => x.id === state.log[p.log].day) : p?.day;
-    const mark = !p ? '' : idx >= 0 ? letter(state.days[idx], idx) : '✓';
-    const label = `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}${p ? `, ${p.done ? 'сделано: ' + state.log[p.log].dayName : 'план: ' + state.days[p.day].name}` : ', отдых'}`;
-    cells.push(`<button class="day ${p ? p.done ? 'was' : 'plan' : ''}" data-act="calDay" data-v="${k}" aria-pressed="${picked === k}" ${k === today ? 'aria-current="date"' : ''} aria-label="${esc(label)}">${n}<i>${esc(mark)}</i></button>`);
+    const mark = !p ? run ? 'К' : '' : idx >= 0 ? letter(state.days[idx], idx) : '✓';
+    const label = `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}${p ? `, ${p.done ? 'сделано: ' + state.log[p.log].dayName : 'план: ' + state.days[p.day].name}${up ? ', вес больше' : ''}` : run ? `, кардио${ran ? ' сделано' : ''}` : ', отдых'}`;
+    cells.push(`<button class="day ${p ? p.done ? 'was' : 'plan' : run ? ran ? 'ran' : 'run' : ''}" data-act="calDay" data-v="${k}" aria-pressed="${picked === k}" ${k === today ? 'aria-current="date"' : ''} aria-label="${esc(label)}">${n}<i>${esc(mark)}${up ? '↑' : ''}</i></button>`);
   }
-  let info = '<p class="soft">Жёлтым отмечены сделанные тренировки, рамкой запланированные. Нажми на день.</p>';
+  let info = '<p class="soft">Жёлтый: силовая, синий: кардио. Рамка: план, заливка: сделано. ↑ вес больше, чем в прошлый раз. Нажми на день.</p>';
   if (picked?.startsWith(dateKey(first).slice(0, 7))) {
     const p = plan.get(picked), s = p?.done && state.log[p.log], [y, m, n] = picked.split('-').map(Number);
     const title = new Date(y, m - 1, n).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
     info = `<div class="info" role="status"><b>${esc(title)}</b>${s ? `<p>${esc(s.dayName)}, сделано</p><p class="soft">${s.items.map(i => `${esc(i.name)}: ${fmt(i.weight)} кг, ${i.reps.map(r => r ?? '—').join(' / ')}`).join('<br>')}</p>`
-      : p ? `<p>${esc(state.days[p.day].name)}</p><p class="soft">${state.days[p.day].ex.map(e => esc(e.name)).join('<br>')}</p>` : '<p>Отдых</p>'}</div>`;
+      : p ? `<p>${esc(state.days[p.day].name)}</p>${fc.has(picked) ? `<p class="soft">${fc.get(picked).map(e => `${esc(e.name)}: ${e.stop ? 'пропустить, была боль' : e.weight ? `${fmt(e.weight)} кг × ${e.reps.join(' / ')}${e.up ? ' ↑' : ''}` : 'вес подберём'}`).join('<br>')}</p><p class="soft">Это прогноз. После каждой тренировки он пересчитывается.</p>`
+        : `<p class="soft">${state.days[p.day].ex.map(e => esc(e.name)).join('<br>')}</p><p class="soft">Веса считаем только на 8 недель вперёд.</p>`}`
+      : cardio.has(picked) ? `<p>Кардио${cardio.get(picked) ? ', сделано' : `, ${state.cardio.min} минут`}</p><p class="soft">${CARDIO}</p>` : '<p>Отдых</p>'}</div>`;
   }
   return `<section class="card"><div class="month"><button data-act="cal" data-v="-1" aria-label="Прошлый месяц">‹</button><h2>${esc(first.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }))}</h2><button data-act="cal" data-v="1" aria-label="Следующий месяц">›</button></div>
-    <div class="cal">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(x => `<span class="wd">${x}</span>`).join('')}${cells.join('')}</div>${info}</section>`;
+    <div class="cal">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(x => `<span class="wd">${x}</span>`).join('')}${cells.join('')}</div>${info}${autoToggle()}</section>`;
+}
+
+function cardioToday() {
+  const now = new Date(), k = dateKey(now), c = cardioPlan(state.cardio, schedule(state, now, now), now, now);
+  if (!c.has(k)) return '';
+  return `<section class="card"><h2>Сегодня кардио, ${state.cardio.min} минут</h2><p class="soft">${CARDIO}</p>
+    <button data-act="cardioDone" data-v="${k}" aria-pressed="${c.get(k)}">${c.get(k) ? '✓ Сделано' : 'Отметить сделанным'}</button></section>`;
 }
 
 /* Экраны */
@@ -149,7 +165,7 @@ function trainView() {
     return `<h1>${esc(d.name)}</h1><p class="soft">${last ? `Прошлая тренировка: ${day(last.date)}` : 'Первая тренировка. Вес подбери так, чтобы в запасе оставалось 3 повтора.'}</p>
     ${early ? '<p class="alert">Ты уже занимался в последние дни. Сегодня лучше отдохнуть.</p>' : ''}
     <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>
-    <button class="main" data-act="start">Начать тренировку</button>
+    ${cardioToday()}<button class="main" data-act="start">Начать тренировку</button>
     <section class="card list">${d.ex.map(e => fold('home:' + e.id, `<span>${esc(e.name)}<br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></span>`, guide(e))).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
     ${calendar()}`;
   }
@@ -217,7 +233,9 @@ function chart(h) {
 function programView() {
   const lock = state.draft ? '<p class="alert">Идёт тренировка. Закончи её, чтобы менять программу.</p>' : '';
   return `<h1>Программа</h1><p class="soft">Дни идут по очереди. Пропустил, просто продолжи со следующего: календарь сдвинется сам.</p>${lock}
-  <section class="card"><h2>Дни тренировок</h2><div class="week">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<button data-act="week" data-v="${w}" aria-pressed="${state.week.includes(w)}">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][i]}</button>`).join('')}</div></section>
+  <section class="card"><h2>Дни тренировок</h2><div class="week">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<button data-act="week" data-v="${w}" aria-pressed="${state.week.includes(w)}">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][i]}</button>`).join('')}</div>${autoToggle()}<p class="soft">Если выключить, приложение только подскажет, когда можно добавить. При боли вес снижается в любом случае.</p></section>
+  <section class="card">${toggle('cardio', state.cardio.on, 'Лёгкое кардио')}${state.cardio.on ? `<div class="week">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<button data-act="cardioDay" data-v="${w}" aria-pressed="${state.cardio.days.includes(w)}" aria-label="Кардио: ${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][i]}">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][i]}</button>`).join('')}</div>
+    <div class="row"><button data-act="cardioMin" data-v="-5" aria-label="Меньше минут">−</button><b>${state.cardio.min} минут</b><button data-act="cardioMin" data-v="5" aria-label="Больше минут">+</button></div>` : ''}<p class="soft">${CARDIO}</p></section>
   ${lock ? '' : state.days.map((d, di) => `<section class="card"><input class="title" data-in="dayName" data-d="${di}" value="${esc(d.name)}" maxlength="60" aria-label="Название дня">
     ${d.ex.map((e, ei) => `<details data-id="${esc(e.id)}" ${open.has(e.id) ? 'open' : ''}><summary><span>${esc(e.name)}</span><span class="soft">${e.sets} × ${e.min}–${e.max}</span></summary>
       <div class="form">${[['name', 'Название', 1], ['note', 'Подсказка', 1], ['sets', 'Подходы'], ['weight', 'Следующий вес, кг'], ['min', 'Повторы от'], ['max', 'Повторы до'], ['step', 'Шаг веса, кг'], ['rest', 'Отдых, секунд']].map(([k, t, wide]) =>
@@ -271,6 +289,11 @@ const acts = {
     if (has && state.week.length === 1) return toast('Нужен хотя бы один день');
     state.week = has ? state.week.filter(x => x !== w) : [...state.week, w].sort();
   },
+  auto() { state.auto = !state.auto; },
+  cardio() { state.cardio.on = !state.cardio.on; },
+  cardioDay(d) { const w = +d.v, c = state.cardio; c.days = c.days.includes(w) ? c.days.filter(x => x !== w) : [...c.days, w]; },
+  cardioMin(d) { state.cardio.min = Math.min(45, Math.max(10, state.cardio.min + +d.v)); },
+  cardioDone(d) { const c = state.cardio; c.done = c.done.includes(d.v) ? c.done.filter(k => k !== d.v) : [...c.done, d.v]; },
   photo(d) { photoFor = d.v; $('#photo').click(); return false; },
   delPhoto(d) { store('readwrite', s => s.delete(d.v)).then(() => { setPhoto(d.v, null); render(); }, () => toast('Не удалось убрать фото')); return false; },
   pick(d) { state.next = +d.v; },
