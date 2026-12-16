@@ -102,12 +102,12 @@ export function cleanState(s) {
     days.forEach(d => { d.ex = d.ex.map(e => Object.hasOwn(SWAP, e.id) && (e.name === 'Пуловер в тренажёре' || e.name === 'Разгибание рук в тренажёре') ? cleanExercise({ ...fresh.get(SWAP[e.id]), sets: e.sets }) : e); });
   }
   let week = cleanWeek(s.week), cardio = cleanCardio(s.cardio);
-  // Версия 4: силовые вт, чт, пт, сб, кардио в вс. Расписание, которое меняли вручную, не трогаем
-  if (upgrade && from < 4) {
-    if (week.join() === '1,2,4,5') week = WEEK.slice();
-    if (cardio.days.slice().sort().join() === '0,6') cardio.days = [0];
+  // Версия 5: силовые вт, ср, пт, сб, кардио вс и пн. Расписание, которое меняли вручную, не трогаем
+  if (upgrade && from < 5) {
+    if (['1,2,4,5', '2,4,5,6'].includes(week.join())) week = WEEK.slice();
+    if (['0,6', '0'].includes(cardio.days.slice().sort().join())) cardio.days = [0, 1];
   }
-  return { v: 1, pv: upgrade ? 4 : from, auto: s.auto !== false, cardio, goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week, days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+  return { v: 1, pv: upgrade ? 5 : from, auto: s.auto !== false, cardio, goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week, days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
 }
 
 export const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -125,14 +125,14 @@ export function schedule(state, until, now = new Date()) {
   }
   return out;
 }
-export const WEEK = [2, 4, 5, 6];
+export const WEEK = [2, 3, 5, 6];
 export function cleanWeek(w) {
   const r = Array.isArray(w) ? [...new Set(w.filter(x => Number.isInteger(x) && x >= 0 && x < 7))] : WEEK.slice();
   return r.length ? r.sort() : WEEK.slice();
 }
 
 export function cleanCardio(c) {
-  const days = Array.isArray(c?.days) ? [...new Set(c.days.filter(x => Number.isInteger(x) && x >= 0 && x < 7))] : [0];
+  const days = Array.isArray(c?.days) ? [...new Set(c.days.filter(x => Number.isInteger(x) && x >= 0 && x < 7))] : [0, 1];
   return { on: c?.on !== false, days, min: Math.round(num(c?.min, 10, 45, 20)),
     done: Array.isArray(c?.done) ? [...new Set(c.done.filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)))] : [] };
 }

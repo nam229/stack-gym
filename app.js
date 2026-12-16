@@ -2,6 +2,8 @@ import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, c
 import { defaultDays } from './program.js';
 import { baseId, mediaOf } from './media.js';
 
+const VERSION = 8; // то же число, что в sw.js
+
 const KEY = 'stack-gym:v1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -23,7 +25,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, pv: 4, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 5, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
@@ -101,14 +103,18 @@ async function shrink(file) {
 
 function guide(ex) {
   const m = mediaOf(ex.id), own = photos.get(baseId(ex.id)), p = m.photo;
-  const url = m.yt ? `https://www.youtube.com/watch?v=${m.yt}` : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(ex.name + ' техника');
   return `<div class="guide">${own ? `<img src="${own}" alt="Твоё фото: ${esc(ex.name)}">`
     : p ? `<figure><img src="${p.src}" alt="${esc(ex.name)}" loading="lazy"><figcaption>Пример, в твоём зале тренажёр может отличаться. Фото: <a href="${p.page}" target="_blank" rel="noopener noreferrer">${esc(p.author)}</a>, <a href="${p.licUrl}" target="_blank" rel="noopener noreferrer">${p.lic}</a>, уменьшено</figcaption></figure>`
     : '<p class="soft">Фото пока нет. Сними тренажёр в своём зале.</p>'}
     ${ex.note ? `<p>${esc(ex.note)}</p>` : ''}${m.tip ? `<p class="soft">${esc(m.tip)}</p>` : ''}
-    <div class="row"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ ${m.yt ? `Техника: ${esc(m.by)}` : 'Найти технику на YouTube'}</a>
-    <button data-act="photo" data-v="${esc(baseId(ex.id))}">${own ? 'Заменить фото' : 'Добавить своё фото'}</button>
+    <div class="row"><button data-act="photo" data-v="${esc(baseId(ex.id))}">${own ? 'Заменить фото' : 'Добавить своё фото'}</button>
     ${own ? `<button class="bad" data-act="delPhoto" data-v="${esc(baseId(ex.id))}">Убрать фото</button>` : ''}</div></div>`;
+}
+// Видно сразу, без раскрытия карточки
+const thumb = ex => { const src = photos.get(baseId(ex.id)) ?? mediaOf(ex.id).photo?.src; return src ? `<img class="thumb" src="${src}" alt="">` : ''; };
+function video(ex) {
+  const m = mediaOf(ex.id), url = m.yt ? `https://www.youtube.com/watch?v=${m.yt}` : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(ex.name + ' техника');
+  return `<a class="btn video" href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ ${m.yt ? `Видео: ${esc(m.by)}` : 'Найти видео на YouTube'}</a>`;
 }
 const fold = (key, head, body) => `<details data-id="${esc(key)}" ${open.has(key) ? 'open' : ''}><summary>${head}</summary>${body}</details>`;
 
@@ -166,7 +172,7 @@ function trainView() {
     ${early ? '<p class="alert">Ты уже занимался в последние дни. Сегодня лучше отдохнуть.</p>' : ''}
     <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>
     ${cardioToday()}<button class="main" data-act="start">Начать тренировку</button>
-    <section class="card list">${d.ex.map(e => fold('home:' + e.id, `<span>${esc(e.name)}<br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></span>`, guide(e))).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
+    <section class="card list">${d.ex.map(e => `<div class="item">${fold('home:' + e.id, `${thumb(e)}<span class="grow">${esc(e.name)}<br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></span>`, guide(e))}${video(e)}</div>`).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
     ${calendar()}`;
   }
   return `<h1>${esc(draftDay()?.name)}</h1><p class="soft">При боли останови подход и отметь «Боль».</p>
@@ -181,7 +187,7 @@ function exerciseCard(it, n) {
   const last = historyOf(state.log, ex.id).at(-1), warm = ex.warm ? warmup(it.weight, ex.step) : [];
   return `<section class="card ${ex.stop ? 'alert' : ''}"><h2>${esc(ex.name)}</h2>
     ${ex.stop ? '<p class="bad">Боль была два раза подряд. Пропусти и покажись врачу.</p>' : ''}
-    ${fold('train:' + ex.id, '<span>Фото и техника</span>', guide(ex))}${it.note ? `<p><b>${esc(it.note)}</b></p>` : ''}
+    ${fold('train:' + ex.id, `${thumb(ex)}<span class="grow">Фото и как делать</span>`, guide(ex))}${video(ex)}${it.note ? `<p><b>${esc(it.note)}</b></p>` : ''}
     <div class="weight"><button data-act="w" data-n="${n}" data-v="-1" aria-label="Меньше вес">−</button>
       <input inputmode="decimal" data-in="weight" data-n="${n}" value="${it.weight == null ? '' : fmt(it.weight)}" placeholder="?" aria-label="Вес, кг"><span>кг</span>
       <button data-act="w" data-n="${n}" data-v="1" aria-label="Больше вес">+</button></div>
@@ -270,7 +276,7 @@ function programView() {
     <div class="row"><button data-act="addEx" data-d="${di}">Добавить упражнение</button>${state.days.length > 1 ? `<button class="bad" data-act="delDay" data-d="${di}">${armed === 'delDay' + di ? 'Точно удалить?' : 'Удалить день'}</button>` : ''}</div></section>`).join('') + `<div class="row"><button data-act="addDay">Добавить день</button><button class="bad" data-act="default">${armed === 'default' ? 'Точно заменить?' : 'Вернуть программу на 4 дня'}</button></div>`}
   <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель. Свои фото в неё не входят.</p>
     <div class="row"><button data-act="export">Скачать копию</button><button data-act="import">Загрузить копию</button></div>
-    <input type="file" id="file" accept="application/json,.json" hidden></section>`;
+    <input type="file" id="file" accept="application/json,.json" hidden><p class="soft">Версия ${VERSION}</p></section>`;
 }
 
 function render() {
@@ -428,4 +434,14 @@ document.addEventListener('pointerdown', probe);
 render();
 loadPhotos().catch(() => {});
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
+if ('serviceWorker' in navigator) {
+  // Новая версия ставится сама. Тренировка сохраняется после каждого нажатия, поэтому перезагрузка ничего не теряет
+  const had = !!navigator.serviceWorker.controller;
+  let fresh = false;
+  const apply = () => { if (fresh && !document.activeElement?.matches('input, select')) location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; apply(); } });
+  document.addEventListener('focusout', () => setTimeout(apply, 300));
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }, () => {});
+}
