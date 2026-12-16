@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, phase, setsFor, tooBig, historyOf, plan, warmup, lower, cleanState, schedule, expected, planned, cleanGoals, cleanMarks, cleanWeek, forecast, cardioPlan, cleanCardio, DAY_MS } from '../logic.js';
+import { decide, plan, warmup, lower, cleanState, schedule, expected, planned, cleanGoals, cleanMarks, cleanWeek, forecast, cardioPlan, cleanCardio, DAY_MS } from '../logic.js';
 import { defaultDays } from '../program.js';
 const ex = { sets: 3, min: 8, max: 12, step: 2.5, weight: 40 };
 const it = (reps, feel = 'ok', weight = 40) => ({ reps, feel, weight });
@@ -58,7 +58,7 @@ test('прогноз: вес растёт после верха диапазон
   const now = new Date(2026, 11, 16, 9), days = [{ id: 'a', name: 'А', ex: [{ ...ex, id: 'b', name: 'Ж' }] }];
   const st = { days, week: [1], next: 0, log: [], auto: true }, m = schedule(st, new Date(2027, 2, 31), now);
   const w = [...forecast(st, m, now).values()].map(x => x[0].weight);
-  assert.deepEqual(w, [40, 40, 40, 40, 40, 40, 42.5, 42.5]);
+  assert.deepEqual(w, [40, 40, 40, 40, 40, 42.5, 42.5, 42.5]);
   assert.ok([...forecast({ ...st, auto: false }, m, now).values()].every(x => x[0].weight === 40));
   assert.equal(days[0].ex[0].weight, 40);
 });
@@ -110,24 +110,4 @@ test('расписание обновляется, а своё остаётся'
 test('версия в приложении и в sw.js совпадает', async () => {
   const { readFile } = await import('node:fs/promises'), read = f => readFile(new URL('../' + f, import.meta.url), 'utf8');
   assert.equal((await read('app.js')).match(/VERSION = (\d+)/)[1], (await read('sw.js')).match(/PREFIX \+ '(\d+)'/)[1]);
-});
-test('вводные и лёгкая неделя', () => {
-  assert.deepEqual([0, 3, 4, 23, 24, 27, 28].map(phase), ['intro', 'intro', '', '', 'light', 'light', '']);
-  assert.equal(setsFor({ sets: 4 }, 'intro'), 2); assert.equal(setsFor({ sets: 3 }, 'light'), 2); assert.equal(setsFor({ sets: 1 }, 'intro'), 1);
-  const p = plan(ex, [{ ...it([10, 10, 10]), date: 0 }], 7 * DAY_MS, { ph: 'light' });
-  assert.equal(p.weight, 35); assert.deepEqual(p.reps, [8, 8]);
-  assert.equal(decide(ex, { ...it([12, 12], 'ok', 35), light: true }).weight, 40);
-  assert.equal(decide(ex, { ...it([12, 12], 'pain', 35), light: true }).weight, 35);
-  assert.equal(historyOf([{ date: 1, items: [{ id: 'b', light: true }] }], 'b').length, 0);
-});
-test('после лёгкой недели прогноз возвращается к обычному весу', () => {
-  const days = defaultDays(); days.forEach(d => d.ex.forEach(e => e.weight = 40));
-  const now = new Date(2026, 11, 16, 9), st = { days, week: [2, 3, 5, 6], next: 0, log: [], auto: true };
-  const b = [...forecast(st, schedule(st, new Date(2027, 1, 28), now), now).values()].flat().filter(x => x.id === 'bench');
-  const i = b.findIndex(x => x.ph === 'light');
-  assert.ok(i > 0 && b[i].weight < b[i - 1].weight && b[i + 1].weight >= b[i - 1].weight && !b[i].up);
-});
-test('резкая прибавка', () => {
-  assert.equal(tooBig(60, 40, 2.5), true); assert.equal(tooBig(42.5, 40, 2.5), false);
-  assert.equal(tooBig(12.5, 10, 2.5), false); assert.equal(tooBig(50, undefined, 2.5), false);
 });
