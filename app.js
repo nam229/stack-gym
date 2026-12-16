@@ -23,7 +23,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, pv: 2, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 3, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));

@@ -9,12 +9,14 @@ const media = {
   press: { photo: photo('press', 'Aliva Sahoo', BY4, 'Chest_Incline.jpg'), yt: 'QJU4r965EuU', by: TT },
   shoulder: { photo: photo('shoulder', 'GeorgeStepanek', BY3, 'ShoulderPressMachineExercise.JPG'), yt: 'X4XraPxdpHg', by: TT },
   rear: { photo: pecdeck, yt: 'riZefHfau5k', by: TT, tip: 'Часто это тот же тренажёр, что и для сведения, только садишься лицом к спинке.' },
+  pulldown: { photo: photo('pulldown', 'GeorgeStepanek', BY3, 'PulldownMachineExercise.JPG'), yt: '9e77z6YzBx0', by: TT, tip: 'В ролике и на фото держатся за ручку. Ты вместо неё цепляй манжету выше локтя.' },
+  pushdown: { photo: photo('pushdown', 'GeorgeStepanek', BY3, 'CableMachinePushdown.JPG'), yt: 'tEYXbQdAvN4', by: TT, tip: 'В ролике и на фото держатся за ручку. Ты вместо неё цепляй манжету на запястье.' },
   lateral: { yt: 'UGWLqExehzY', by: TT },
   row: { yt: '0rjZA6M5fEk', by: TT, tip: 'В ролике тянут за ручки. Ты делай с манжетой выше локтя.' },
   triceps: { yt: 'ZcVPqGfS5iE', by: 'Упражнения для зала' },
   pullover: { yt: 'pl8D87hN7vs', by: 'Charlie Cuthbert (англ.)' }
 };
 // Один тренажёр в разные дни: общее фото и видео
-const same = { lateral2: 'lateral', triceps2: 'triceps', pullover2: 'pullover', row2: 'row', rear2: 'rear' };
+const same = { pulldown2: 'pulldown', pushdown2: 'pushdown', lateral2: 'lateral', triceps2: 'triceps', pullover2: 'pullover', row2: 'row', rear2: 'rear' };
 export const baseId = id => Object.hasOwn(same, id) ? same[id] : id;
 export const mediaOf = id => Object.hasOwn(media, baseId(id)) ? media[baseId(id)] : {};

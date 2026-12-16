@@ -13,3 +13,5 @@ Wikimedia Commons, уменьшены. Лицензии фото действу�
 - `shoulder.jpg`: [ShoulderPressMachineExercise](https://commons.wikimedia.org/wiki/File:ShoulderPressMachineExercise.JPG), GeorgeStepanek (автор указан предположительно), CC BY-SA 3.0
 - `pecdeck.jpg`: [Pec deck Fly](https://commons.wikimedia.org/wiki/File:Pec_deck_Fly.jpg), Aliva Sahoo, CC BY-SA 4.0
 - `press.jpg`: [Chest Incline](https://commons.wikimedia.org/wiki/File:Chest_Incline.jpg), Aliva Sahoo, CC BY-SA 4.0
+- `pulldown.jpg`: [PulldownMachineExercise](https://commons.wikimedia.org/wiki/File:PulldownMachineExercise.JPG), GeorgeStepanek (автор указан предположительно), CC BY-SA 3.0
+- `pushdown.jpg`: [CableMachinePushdown](https://commons.wikimedia.org/wiki/File:CableMachinePushdown.JPG), GeorgeStepanek (автор указан предположительно), CC BY-SA 3.0

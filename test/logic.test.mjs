@@ -68,7 +68,7 @@ test('кардио не попадает на силовую', () => {
 test('на грудь 10 подходов, на спину не меньше 10, старая программа обновляется', () => {
   const sum = ids => defaultDays().flatMap(d => d.ex).filter(e => ids.includes(e.id)).reduce((a, e) => a + e.sets, 0);
   assert.equal(sum(['bench', 'fly', 'press']), 10);
-  assert.ok(sum(['pullover', 'row', 'pullover2', 'row2']) >= 10);
+  assert.ok(sum(['pulldown', 'row', 'pulldown2', 'row2']) >= 10);
   const old = defaultDays(); old[2].ex[0].sets = 3;
   assert.equal(cleanState({ days: old, log: [] }).days[2].ex[0].sets, 4);
   assert.equal(cleanState({ pv: 2, days: old, log: [] }).days[2].ex[0].sets, 3);
@@ -80,4 +80,13 @@ test('цель: линия плана, прогноз и проверка дан
   assert.deepEqual(cleanMarks({ a: [{ date: 2, weight: 5 }, { date: 1, weight: 4 }, { date: 1, weight: -4 }], b: 1 }), { a: [{ date: 1, weight: 4 }, { date: 2, weight: 5 }] });
   const st = { days: [{ id: 'a', ex: [{ ...ex, id: 'b' }] }], week: [1], next: 0, log: [], auto: false };
   assert.equal(expected(st, 'b', new Date(2027, 1, 1, 12).getTime(), new Date(2026, 11, 16)), 42.5);
+});
+test('старые тренажёры заменяются, история цела, посреди тренировки ничего не меняется', () => {
+  const mk = () => ({ pv: 2, days: [{ id: 'a', name: 'А', ex: [{ id: 'triceps', name: 'Разгибание рук в тренажёре', sets: 2, weight: 20 }, { id: 'pullover', name: 'Моё', sets: 3 }] }],
+    log: [{ date: 1, day: 'a', items: [{ id: 'triceps', name: 'x', weight: 20, reps: [10] }] }] });
+  const r = cleanState(mk());
+  assert.deepEqual(r.days[0].ex.map(e => e.id), ['pushdown', 'pullover']);
+  assert.equal(r.days[0].ex[0].weight, null); assert.equal(r.log[0].items[0].id, 'triceps'); assert.equal(r.pv, 3);
+  const d = cleanState({ ...mk(), draft: {} });
+  assert.equal(d.days[0].ex[0].id, 'triceps'); assert.equal(d.pv, 2);
 });

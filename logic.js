@@ -1,4 +1,5 @@
 // Правила прогрессии. Чистые функции без DOM, проверяются в test/logic.test.mjs
+import { defaultDays } from './program.js';
 export const DAY_MS = 86400000;
 const clean = n => Math.round(n * 100) / 100;
 
@@ -79,7 +80,11 @@ export function cleanExercise(e) {
 }
 
 // Проверяет файл копии, прежде чем он заменит данные
+// Замены для версии 3: этих тренажёров в зале нет. У нового упражнения свой id, чтобы веса не смешались
+const SWAP = { triceps: 'pushdown', triceps2: 'pushdown2', pullover: 'pulldown', pullover2: 'pulldown2' };
 export function cleanState(s) {
+  // Посреди тренировки программу не меняем, обновим при следующем запуске
+  const from = s?.pv || 1, upgrade = !s?.draft;
   if (!s || !Array.isArray(s.days) || !s.days.length || !Array.isArray(s.log)) throw new Error('Это не копия из приложения');
   const days = s.days.map(d => ({ id: str(d.id, 40), name: str(d.name, 60) || 'День', ex: (d.ex || []).map(cleanExercise) }));
   const log = s.log.filter(l => Number.isFinite(l.date)).map(l => ({
@@ -91,8 +96,12 @@ export function cleanState(s) {
     }))
   })).sort((a, b) => a.date - b.date);
   // Версия 2 программы: в жиме сидя 4 подхода, чтобы на грудь выходило 10 в неделю
-  if (!(s.pv >= 2)) days.flatMap(d => d.ex).forEach(e => { if (e.id === 'press' && e.sets === 3) e.sets = 4; });
-  return { v: 1, pv: 2, auto: s.auto !== false, cardio: cleanCardio(s.cardio), goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+  if (upgrade && from < 2) days.flatMap(d => d.ex).forEach(e => { if (e.id === 'press' && e.sets === 3) e.sets = 4; });
+  if (upgrade && from < 3) {
+    const fresh = new Map(defaultDays().flatMap(d => d.ex).map(e => [e.id, e]));
+    days.forEach(d => { d.ex = d.ex.map(e => Object.hasOwn(SWAP, e.id) && (e.name === 'Пуловер в тренажёре' || e.name === 'Разгибание рук в тренажёре') ? cleanExercise({ ...fresh.get(SWAP[e.id]), sets: e.sets }) : e); });
+  }
+  return { v: 1, pv: upgrade ? 3 : from, auto: s.auto !== false, cardio: cleanCardio(s.cardio), goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
 }
 
 export const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
