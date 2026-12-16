@@ -92,7 +92,7 @@ export function cleanState(s) {
   })).sort((a, b) => a.date - b.date);
   // Версия 2 программы: в жиме сидя 4 подхода, чтобы на грудь выходило 10 в неделю
   if (!(s.pv >= 2)) days.flatMap(d => d.ex).forEach(e => { if (e.id === 'press' && e.sets === 3) e.sets = 4; });
-  return { v: 1, pv: 2, auto: s.auto !== false, cardio: cleanCardio(s.cardio), week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
+  return { v: 1, pv: 2, auto: s.auto !== false, cardio: cleanCardio(s.cardio), goals: cleanGoals(s.goals), marks: cleanMarks(s.marks), week: cleanWeek(s.week), days, log, next: Math.round(num(s.next, 0, days.length - 1, 0)), draft: null };
 }
 
 export const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -133,8 +133,8 @@ export function cardioPlan(cardio, plan, until, now = new Date()) {
 }
 
 // Прогноз весов: считаем, что каждый раз выходит плюс повтор. Дальше 8 недель не гадаем
-export function forecast(state, plan, now = new Date()) {
-  const out = new Map(), sim = new Map(), end = now.getTime() + 56 * DAY_MS;
+export function forecast(state, plan, now = new Date(), weeks = 8) {
+  const out = new Map(), sim = new Map(), end = now.getTime() + weeks * 7 * DAY_MS;
   for (const [k, p] of [...plan].filter(([, p]) => !p.done).sort(([a], [b]) => a < b ? -1 : 1)) {
     const [y, m, d] = k.split('-').map(Number), at = new Date(y, m - 1, d, 12).getTime();
     if (at > end) break;
@@ -143,9 +143,31 @@ export function forecast(state, plan, now = new Date()) {
       const s = sim.get(ex.id), x = plan_({ ...ex, weight: s.weight }, s.hist, at), last = s.hist.at(-1);
       const item = { weight: x.weight, reps: x.reps, feel: 'ok', date: at };
       s.weight = decide(ex, item, s.hist, state.auto).weight; s.hist = [...s.hist, item];
-      return { name: ex.name, sets: ex.sets, weight: x.weight, reps: x.reps, stop: ex.stop, up: !!(last && x.weight > last.weight) };
+      return { id: ex.id, name: ex.name, sets: ex.sets, weight: x.weight, reps: x.reps, stop: ex.stop, up: !!(last && x.weight > last.weight) };
     }));
   }
   return out;
 }
 const plan_ = plan;
+
+const entries = o => o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o) : [];
+const good = (w, t) => Number.isFinite(w) && w > 0 && w <= 1000 && Number.isFinite(t);
+// Цель по рабочему весу: откуда начали, куда и к какой дате
+export function cleanGoals(g) {
+  return Object.fromEntries(entries(g).filter(([, x]) => x && good(x.weight, x.date) && good(x.from, x.fromDate) && x.date > x.fromDate)
+    .map(([id, x]) => [id.slice(0, 40), { weight: x.weight, date: x.date, from: x.from, fromDate: x.fromDate }]));
+}
+// Веса, которые записаны вручную, без тренировки
+export function cleanMarks(m) {
+  return Object.fromEntries(entries(m).filter(([, a]) => Array.isArray(a))
+    .map(([id, a]) => [id.slice(0, 40), a.filter(x => x && good(x.weight, x.date)).map(x => ({ date: x.date, weight: x.weight })).sort((p, q) => p.date - q.date)]));
+}
+export function planned(goal, at) {
+  const k = Math.min(1, Math.max(0, (at - goal.fromDate) / (goal.date - goal.fromDate)));
+  return Math.round((goal.from + (goal.weight - goal.from) * k) * 10) / 10;
+}
+// Сколько выйдет к дате, если на каждой тренировке добавлять по повтору
+export function expected(state, id, date, now = new Date()) {
+  const list = [...forecast({ ...state, auto: true }, schedule(state, new Date(date), now), now, 54).values()].flat().filter(x => x.id === id);
+  return list.at(-1)?.weight ?? null;
+}

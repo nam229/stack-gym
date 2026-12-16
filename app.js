@@ -1,4 +1,4 @@
-import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, cardioPlan, cleanCardio, forecast, dateKey, WEEK, DAY_MS } from './logic.js';
+import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, cardioPlan, cleanCardio, forecast, expected, planned, dateKey, WEEK, DAY_MS } from './logic.js';
 import { defaultDays } from './program.js';
 import { baseId, mediaOf } from './media.js';
 
@@ -23,7 +23,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, pv: 2, auto: true, cardio: cleanCardio(), week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 2, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
@@ -196,38 +196,61 @@ function exerciseCard(it, n) {
 }
 
 function statsView() {
-  if (!state.log.length) return '<h1>Прогресс</h1><p>После первой тренировки здесь появятся веса и история.</p>';
   const names = new Map();
-  state.log.forEach(s => s.items.forEach(i => names.set(i.id, findEx(i.id)?.name || i.name)));
+  state.days.forEach(d => d.ex.forEach(e => names.set(e.id, `${e.name}, ${d.name}`)));
+  state.log.forEach(s => s.items.forEach(i => { if (!names.has(i.id)) names.set(i.id, i.name); }));
+  if (!names.size) return '<h1>Прогресс</h1><p>Добавь упражнения в разделе «Программа».</p>';
   if (!names.has(chosen)) chosen = names.keys().next().value;
-  const hist = historyOf(state.log, chosen), w = hist.filter(h => h.weight > 0);
-  const since = Date.now() - 28 * DAY_MS, best = w.length ? Math.max(...w.map(h => h.weight)) : null;
+  const ex = findEx(chosen), goal = state.goals[chosen];
+  const hist = [...historyOf(state.log, chosen), ...(state.marks[chosen] ?? []).map(m => ({ ...m, manual: true }))].sort((a, b) => a.date - b.date);
+  const w = hist.filter(h => h.weight > 0), best = w.length ? Math.max(...w.map(h => h.weight)) : null, since = Date.now() - 28 * DAY_MS;
   return `<h1>Прогресс</h1><div class="facts"><div><b>${state.log.filter(s => s.date > since).length}</b><span class="soft">тренировок за 4 недели</span></div>
     <div><b>${fmt(best)}</b><span class="soft">кг, лучший вес</span></div></div>
-    <select data-in="chosen" aria-label="Упражнение">${[...names].map(([id, n]) => {
-      const where = state.days.find(d => d.ex.some(e => e.id === id))?.name;
-      return `<option value="${esc(id)}" ${id === chosen ? 'selected' : ''}>${esc(n)}${where ? `, ${esc(where)}` : ''}</option>`;
-    }).join('')}</select>
-    <section class="card"><h2>Рабочий вес, кг</h2>${w.length > 1 ? chart(w) : '<p class="soft">График появится после второй записи с весом.</p>'}</section>
-    <section class="card"><table><thead><tr><th>Дата</th><th>Вес</th><th>Повторы</th></tr></thead><tbody>${hist.slice().reverse().slice(0, 30).map(h =>
-      `<tr><td>${day(h.date)}</td><td>${fmt(h.weight)}</td><td>${h.reps.map(r => r ?? '—').join(' / ')}${h.feel === 'pain' ? ', боль' : ''}</td></tr>`).join('')}</tbody></table></section>
-    <h2>Тренировки</h2>${state.log.map((s, i) => [s, i]).reverse().slice(0, 20).map(([s, i]) =>
+    <select data-in="chosen" aria-label="Упражнение">${[...names].map(([id, n]) => `<option value="${esc(id)}" ${id === chosen ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    <section class="card"><h2>Рабочий вес, кг</h2>${w.length > 1 || (goal && w.length) ? chart(w, goal) : '<p class="soft">Впиши текущий вес и цель ниже, и появится график.</p>'}${goal ? goalText(goal, ex, w.at(-1)) : ''}</section>
+    ${ex ? goalForm(ex, goal) : ''}
+    ${hist.length ? `<section class="card"><table><thead><tr><th>Дата</th><th>Вес</th><th>Повторы</th></tr></thead><tbody>${hist.slice().reverse().slice(0, 30).map(h =>
+      `<tr><td>${day(h.date)}</td><td>${fmt(h.weight)}</td><td>${h.manual ? 'записано вручную' : h.reps.map(r => r ?? '—').join(' / ') + (h.feel === 'pain' ? ', боль' : '')}</td></tr>`).join('')}</tbody></table></section>` : ''}
+    ${state.log.length ? '<h2>Тренировки</h2>' : ''}${state.log.map((s, i) => [s, i]).reverse().slice(0, 20).map(([s, i]) =>
       `<div class="row"><span>${day(s.date)}, ${esc(s.dayName)}</span><button class="bad" data-act="delLog" data-v="${i}">${armed === 'delLog' + i ? 'Точно удалить?' : 'Удалить'}</button></div>`).join('')}`;
 }
 
+const full = t => new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/ г\.$/, ' года');
+function goalText(goal, ex, last) {
+  if (last && last.weight >= goal.weight) return '<p><b>Цель достигнута.</b> Можно поставить новую.</p>';
+  if (Date.now() > goal.date) return '<p>Срок прошёл. Поставь новую дату, это нормально.</p>';
+  const x = ex && expected(state, ex.id, goal.date);
+  return `<p>Цель: <b>${fmt(goal.weight)} кг</b> к ${full(goal.date)}. По плану сегодня ${fmt(planned(goal, Date.now()))} кг${last ? `, сейчас ${fmt(last.weight)} кг` : ''}.</p>
+    ${x ? `<p class="soft">${x >= goal.weight ? `Реально: по прогнозу к этой дате до ${fmt(x)} кг, если добавлять по повтору каждый раз.` : `Это быстрее прогноза: даже при идеальном ходе выйдет около ${fmt(x)} кг. Лучше сдвинь дату, а не гонись за весом.`}</p>` : ''}`;
+}
+function goalForm(ex, goal) {
+  const now = new Date(), soon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7), far = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+  const def = new Date(now.getFullYear(), now.getMonth() + 3, now.getDate());
+  return `<section class="card"><h2>Текущий вес и цель</h2><div class="form">
+    <label>Сейчас, кг<input id="gNow" inputmode="decimal" value="${ex.weight ? fmt(ex.weight) : ''}"></label>
+    <label>Цель, кг<input id="gGoal" inputmode="decimal" value="${goal ? fmt(goal.weight) : ''}"></label>
+    <label class="wide">К какой дате<input id="gDate" type="date" min="${dateKey(soon)}" max="${dateKey(far)}" value="${dateKey(goal ? new Date(goal.date) : def)}"></label></div>
+    <p class="soft">Новый текущий вес появится на графике и на следующей тренировке. Цель можно не ставить.</p>
+    <div class="row"><button data-act="saveGoal">Сохранить</button>${goal ? `<button class="bad" data-act="delGoal">${armed === 'delGoal' ? 'Точно убрать?' : 'Убрать цель'}</button>` : ''}</div></section>`;
+}
+
 let points = [];
-function chart(h) {
+function chart(h, goal) {
   h = h.slice(-40);
-  const ws = h.map(x => x.weight), lo0 = Math.min(...ws), hi0 = Math.max(...ws), pad = Math.max(2.5, (hi0 - lo0) * 0.15);
-  const lo = Math.max(0, lo0 - pad), hi = hi0 + pad, t0 = h[0].date, span = h.at(-1).date - t0 || 1;
-  const y = v => 150 - (v - lo) / (hi - lo) * 135;
-  points = h.map(x => ({ x: 44 + (x.date - t0) / span * 280, y: y(x.weight), t: `${day(x.date)}: ${fmt(x.weight)} кг, ${x.reps.map(r => r ?? '—').join(' / ')}` }));
+  const vals = [...h.map(x => x.weight), ...(goal ? [goal.from, goal.weight] : [])], lo0 = Math.min(...vals), hi0 = Math.max(...vals), pad = Math.max(2.5, (hi0 - lo0) * 0.15);
+  const lo = Math.max(0, lo0 - pad), hi = hi0 + pad, t0 = Math.min(h[0].date, goal?.fromDate ?? Infinity), t1 = Math.max(h.at(-1).date, goal?.date ?? 0), span = t1 - t0 || 1;
+  const x = t => 44 + (t - t0) / span * 280, y = v => 150 - (v - lo) / (hi - lo) * 135;
+  points = h.map(p => ({ x: x(p.date), y: y(p.weight), t: `${day(p.date)}: ${fmt(p.weight)} кг${p.manual ? ', вручную' : ', ' + p.reps.map(r => r ?? '—').join(' / ')}` }));
+  const line = points.map(p => `${p.x},${p.y}`).join(' '), now = points.length - 1;
+  if (goal) points.push({ x: x(goal.date), y: y(goal.weight), goal: true, t: `Цель, ${day(goal.date)}: ${fmt(goal.weight)} кг` });
   const ticks = lo0 === hi0 ? [lo0] : [lo0, hi0];
-  return `<p class="soft" id="read">${points.at(-1).t}</p><svg id="chart" viewBox="0 0 340 176" role="img" aria-label="Вес по тренировкам, числа есть в таблице ниже">
+  return `<p class="soft" id="read">${points[now].t}</p><svg id="chart" viewBox="0 0 340 176" role="img" aria-label="Вес по датам${goal ? ' и линия плана до цели' : ''}, числа есть ниже">
     ${ticks.map(v => `<line class="grid" x1="40" x2="332" y1="${y(v)}" y2="${y(v)}"/><text x="34" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join('')}
-    <polyline class="path" points="${points.map(p => `${p.x},${p.y}`).join(' ')}"/>
-    ${points.map((p, i) => `<circle class="dot ${i === points.length - 1 ? 'on' : ''}" cx="${p.x}" cy="${p.y}" r="5"/>`).join('')}
-    <text x="40" y="172">${day(t0)}</text><text x="332" y="172" text-anchor="end">${day(h.at(-1).date)}</text></svg>`;
+    ${goal ? `<line class="aim" x1="${x(goal.fromDate)}" y1="${y(goal.from)}" x2="${x(goal.date)}" y2="${y(goal.weight)}"/>` : ''}
+    <polyline class="path" points="${line}"/>
+    ${points.map((p, i) => `<circle class="dot ${p.goal ? 'aimdot' : ''} ${i === now ? 'on' : ''}" cx="${p.x}" cy="${p.y}" r="${p.goal ? 6 : 5}"/>`).join('')}
+    <text x="40" y="172">${day(t0)}</text><text x="332" y="172" text-anchor="end">${day(t1)}</text></svg>
+    ${goal ? '<p class="soft legend"><span><i></i>факт</span><span><i class="dash"></i>план до цели</span></p>' : ''}`;
 }
 
 function programView() {
@@ -289,6 +312,22 @@ const acts = {
     if (has && state.week.length === 1) return toast('Нужен хотя бы один день');
     state.week = has ? state.week.filter(x => x !== w) : [...state.week, w].sort();
   },
+  saveGoal() {
+    if (state.draft) { toast('Сначала закончи тренировку'); return false; }
+    const ex = findEx(chosen), now = Date.now(), cur = parse($('#gNow').value), aim = parse($('#gGoal').value), [y, m, d] = $('#gDate').value.split('-').map(Number);
+    if (!cur) { toast('Впиши текущий вес'); return false; }
+    const date = new Date(y, m - 1, d, 12).getTime(), old = state.goals[chosen];
+    if (aim && aim <= cur && !(old && old.weight === aim)) { toast('Цель должна быть больше текущего веса'); return false; }
+    if (aim && !(date > now + 5 * DAY_MS && date < now + 367 * DAY_MS)) { toast('Выбери дату от недели до года вперёд'); return false; }
+    const list = state.marks[chosen] ?? [], last = [...historyOf(state.log, chosen), ...list].sort((a, b) => a.date - b.date).at(-1);
+    if (last?.weight !== cur) state.marks[chosen] = [...list.filter(x => dateKey(new Date(x.date)) !== dateKey(new Date())), { date: now, weight: cur }];
+    ex.weight = cur;
+    // Линия плана начинается заново, только если поменялась сама цель
+    if (!aim) delete state.goals[chosen];
+    else if (!old || old.weight !== aim || dateKey(new Date(old.date)) !== dateKey(new Date(date))) state.goals[chosen] = { weight: aim, date, from: cur, fromDate: now };
+    toast('Сохранено');
+  },
+  delGoal() { if (confirmTap('delGoal')) delete state.goals[chosen]; },
   auto() { state.auto = !state.auto; },
   cardio() { state.cardio.on = !state.cardio.on; },
   cardioDay(d) { const w = +d.v, c = state.cardio; c.days = c.days.includes(w) ? c.days.filter(x => x !== w) : [...c.days, w]; },

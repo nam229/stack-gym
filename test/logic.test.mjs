@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, plan, warmup, lower, cleanState, schedule, cleanWeek, forecast, cardioPlan, cleanCardio, DAY_MS } from '../logic.js';
+import { decide, plan, warmup, lower, cleanState, schedule, expected, planned, cleanGoals, cleanMarks, cleanWeek, forecast, cardioPlan, cleanCardio, DAY_MS } from '../logic.js';
 import { defaultDays } from '../program.js';
 const ex = { sets: 3, min: 8, max: 12, step: 2.5, weight: 40 };
 const it = (reps, feel = 'ok', weight = 40) => ({ reps, feel, weight });
@@ -72,4 +72,12 @@ test('на грудь 10 подходов, на спину не меньше 10,
   const old = defaultDays(); old[2].ex[0].sets = 3;
   assert.equal(cleanState({ days: old, log: [] }).days[2].ex[0].sets, 4);
   assert.equal(cleanState({ pv: 2, days: old, log: [] }).days[2].ex[0].sets, 3);
+});
+test('цель: линия плана, прогноз и проверка данных', () => {
+  const g = { from: 40, fromDate: 0, weight: 50, date: 100 };
+  assert.equal(planned(g, 50), 45); assert.equal(planned(g, 999), 50);
+  assert.deepEqual(cleanGoals({ a: g, b: { weight: 5 }, c: null }), { a: g });
+  assert.deepEqual(cleanMarks({ a: [{ date: 2, weight: 5 }, { date: 1, weight: 4 }, { date: 1, weight: -4 }], b: 1 }), { a: [{ date: 1, weight: 4 }, { date: 2, weight: 5 }] });
+  const st = { days: [{ id: 'a', ex: [{ ...ex, id: 'b' }] }], week: [1], next: 0, log: [], auto: false };
+  assert.equal(expected(st, 'b', new Date(2027, 1, 1, 12).getTime(), new Date(2026, 11, 16)), 42.5);
 });
