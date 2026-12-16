@@ -81,3 +81,6 @@ figure{margin:0}figcaption{font-size:12px;color:var(--soft);margin-top:6px}
 .legend{display:flex;gap:18px}.legend span{display:flex;align-items:center;gap:6px}.legend i{width:20px;border-top:2px solid var(--chart)}.legend .dash{border-top:2px dashed var(--soft)}
 .thumb{flex:none;width:72px;height:72px;object-fit:cover;border-radius:16px;background:var(--plate)}
 .video{margin:4px 0}
+.wide{width:100%;margin-top:8px}.form .wide{margin-top:0}
+.note{background:var(--plate);border-radius:18px;padding:12px 16px;margin:14px 0}
+.guide ul,.card ul{padding-left:20px;margin:8px 0}.card li{margin:8px 0}

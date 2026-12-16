@@ -1,8 +1,8 @@
-import { decide, plan, warmup, historyOf, cleanExercise, cleanState, schedule, cardioPlan, cleanCardio, forecast, expected, planned, dateKey, WEEK, DAY_MS } from './logic.js';
+import { decide, phase, setsFor, tooBig, plan, warmup, historyOf, cleanExercise, cleanState, schedule, cardioPlan, cleanCardio, forecast, expected, planned, dateKey, WEEK, DAY_MS } from './logic.js';
 import { defaultDays } from './program.js';
 import { baseId, mediaOf } from './media.js';
 
-const VERSION = 9; // то же число, что в sw.js
+const VERSION = 10; // то же число, что в sw.js
 
 const KEY = 'stack-gym:v1';
 const $ = s => document.querySelector(s);
@@ -25,7 +25,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) localStorage.setItem(KEY + ':broken', raw);
   }
-  return { v: 1, pv: 6, auto: true, cardio: cleanCardio(), goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
+  return { v: 1, pv: 6, auto: true, cardio: cleanCardio(), saved: 0, goals: {}, marks: {}, week: WEEK.slice(), days: defaultDays(), log: [], next: 0, draft: null };
 }
 function useDefault(s) {
   const old = new Map(s.days.flatMap(d => d.ex).map(e => [e.id, e]));
@@ -46,8 +46,9 @@ const draftDay = () => state.days.find(d => d.id === state.draft?.day);
 function start() {
   const d = state.days[state.next];
   if (!d.ex.length) return toast('В этом дне нет упражнений');
-  state.draft = { day: d.id, date: Date.now(), items: d.ex.map(ex => {
-    const p = plan(ex, historyOf(state.log, ex.id));
+  const ph = phase(state.log.length);
+  state.draft = { day: d.id, date: Date.now(), ph, items: d.ex.map(ex => {
+    const p = plan(ex, historyOf(state.log, ex.id), Date.now(), { ph, seen: historyOf(state.log, ex.id, true).at(-1)?.date ?? 0 });
     return { id: ex.id, weight: p.weight, reps: p.reps, done: p.reps.map(() => false), feel: 'ok', note: p.note };
   }) };
   result = null;
@@ -60,8 +61,8 @@ function finish() {
     if (!ex) continue;
     const reps = it.reps.map((r, i) => it.done[i] ? r : null);
     if (!reps.some(r => r != null)) continue;
-    const item = { id: ex.id, name: ex.name, weight: it.weight, reps, feel: it.feel };
-    const r = decide(ex, item, historyOf(state.log, ex.id), state.auto);
+    const item = { id: ex.id, name: ex.name, weight: it.weight, reps, feel: it.feel, ...(state.draft.ph === 'light' ? { light: true } : {}) };
+    const r = decide({ ...ex, sets: setsFor(ex, state.draft.ph) }, item, historyOf(state.log, ex.id), state.auto);
     out.push({ name: ex.name, from: it.weight, ...r });
     ex.weight = r.weight; ex.stop = !!r.stop;
     items.push(item);
@@ -122,7 +123,7 @@ const toggle = (act, on, text) => `<button class="switch" role="switch" data-act
 const autoToggle = () => toggle('auto', state.auto, 'Автоувеличение веса');
 const CARDIO = 'Спокойная ходьба по ровному, в темпе, при котором можешь говорить. Без бега, наклона и степпера. Только если врач разрешил нагрузку на ноги.';
 // Вырос ли вес хоть в одном упражнении по сравнению с прошлым разом
-const grew = i => state.log[i].items.some(x => { const b = historyOf(state.log.slice(0, i), x.id).at(-1); return b?.weight > 0 && x.weight > b.weight; });
+const grew = i => state.log[i].items.some(x => { if (x.light) return false; const b = historyOf(state.log.slice(0, i), x.id).at(-1); return b?.weight > 0 && x.weight > b.weight; });
 
 /* Календарь */
 let monthShift = 0, picked = null;
@@ -143,7 +144,7 @@ function calendar() {
     const p = plan.get(picked), s = p?.done && state.log[p.log], [y, m, n] = picked.split('-').map(Number);
     const title = new Date(y, m - 1, n).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
     info = `<div class="info" role="status"><b>${esc(title)}</b>${s ? `<p>${esc(s.dayName)}, сделано</p><p class="soft">${s.items.map(i => `${esc(i.name)}: ${fmt(i.weight)} кг, ${i.reps.map(r => r ?? '—').join(' / ')}`).join('<br>')}</p>`
-      : p ? `<p>${esc(state.days[p.day].name)}</p>${fc.has(picked) ? `<p class="soft">${fc.get(picked).map(e => `${esc(e.name)}: ${e.stop ? 'пропустить, была боль' : e.weight ? `${fmt(e.weight)} кг × ${e.reps.join(' / ')}${e.up ? ' ↑' : ''}` : 'вес подберём'}`).join('<br>')}</p><p class="soft">Это прогноз. После каждой тренировки он пересчитывается.</p>`
+      : p ? `<p>${esc(state.days[p.day].name)}${fc.get(picked)?.[0]?.ph === 'light' ? ', лёгкая неделя' : fc.get(picked)?.[0]?.ph === 'intro' ? ', вводная' : ''}</p>${fc.has(picked) ? `<p class="soft">${fc.get(picked).map(e => `${esc(e.name)}: ${e.stop ? 'пропустить, была боль' : e.weight ? `${fmt(e.weight)} кг × ${e.reps.join(' / ')}${e.up ? ' ↑' : ''}` : 'вес подберём'}`).join('<br>')}</p><p class="soft">Это прогноз. После каждой тренировки он пересчитывается.</p>`
         : `<p class="soft">${state.days[p.day].ex.map(e => esc(e.name)).join('<br>')}</p><p class="soft">Веса считаем только на 8 недель вперёд.</p>`}`
       : cardio.has(picked) ? `<p>Кардио${cardio.get(picked) ? ', сделано' : `, ${state.cardio.min} минут`}</p><p class="soft">${CARDIO}</p>` : '<p>Отдых</p>'}</div>`;
   }
@@ -158,6 +159,18 @@ function cardioToday() {
     <button data-act="cardioDone" data-v="${k}" aria-pressed="${c.get(k)}">${c.get(k) ? '✓ Сделано' : 'Отметить сделанным'}</button></section>`;
 }
 
+const PHASE = {
+  intro: 'Вводная тренировка: не больше 2 подходов в упражнении и 3 повтора в запасе. Связкам нужно время привыкнуть. После 4 вводных подходов станет больше.',
+  light: 'Лёгкая неделя: подходов вдвое меньше, вес ниже. Это часть плана, так суставы и связки отдыхают.'
+};
+const phaseNote = ph => PHASE[ph] ? `<p class="note">${PHASE[ph]}</p>` : '';
+const STOP = `<ul><li><b>Сразу прекрати:</b> резкая боль, щелчок или хруст с болью, отёк, слабость или онемение руки, боль отдаёт в ногу, кружится голова.</li>
+  <li><b>К врачу, не откладывая:</b> новая слабость в руке, синяк или отёк у локтя, онемение в ноге, боль не проходит 3 дня.</li>
+  <li><b>Вызывай скорую:</b> боль или давление в груди, обморок, слабость в обеих ногах, онемение в паху, трудно сходить в туалет.</li></ul>`;
+const safety = () => `<section class="card list">${fold('safety', '<span>Когда остановиться и к врачу</span>', STOP)}</section>`;
+let hurts = false;
+const painAdvice = () => `<section class="card alert"><h2>Сегодня лучше отдых</h2><p>Тренировку через боль не делай, план сдвинется сам. Обычная усталость мышц после прошлого раза не в счёт, она проходит за 1–3 дня.</p>${STOP}<button data-act="hurts">Понятно</button></section>`;
+
 /* Экраны */
 function trainView() {
   if (result) return `<h1>Готово</h1><p class="soft">Вот что будет в следующий раз.</p>${result.map(r => `
@@ -171,11 +184,12 @@ function trainView() {
     return `<h1>${esc(d.name)}</h1><p class="soft">${last ? `Прошлая тренировка: ${day(last.date)}` : 'Первая тренировка. Вес подбери так, чтобы в запасе оставалось 3 повтора.'}</p>
     ${early ? '<p class="alert">Ты уже занимался в последние дни. Сегодня лучше отдохнуть.</p>' : ''}
     <div class="row days">${state.days.map((x, i) => `<button data-act="pick" data-v="${i}" aria-pressed="${i === state.next}">${esc(x.name)}</button>`).join('')}</div>
-    ${cardioToday()}<button class="main" data-act="start">Начать тренировку</button>
+    ${cardioToday()}${phaseNote(phase(state.log.length))}${hurts ? painAdvice() : `<button class="main" data-act="start">Ничего не болит, начать</button>
+    <button class="wide" data-act="hurts">Сегодня болит рука, плечо или спина</button>`}
     <section class="card list">${d.ex.map(e => `<div class="item">${fold('home:' + e.id, `${thumb(e)}<span class="grow">${esc(e.name)}<br><span class="soft">${e.sets} × ${e.min}–${e.max}, ${e.weight ? fmt(e.weight) + ' кг' : 'вес подберём'}</span></span>`, guide(e))}${video(e)}</div>`).join('') || '<p>Добавь упражнения в разделе «Программа».</p>'}</section>
-    ${calendar()}`;
+    ${calendar()}${safety()}`;
   }
-  return `<h1>${esc(draftDay()?.name)}</h1><p class="soft">При боли останови подход и отметь «Боль».</p>
+  return `<h1>${esc(draftDay()?.name)}</h1><p class="soft">При боли останови подход и отметь «Боль». Не задерживай дыхание: выдох на усилии.</p>${phaseNote(state.draft.ph)}${safety()}
     ${state.draft.items.map(exerciseCard).join('')}
     <button class="main" data-act="finish">Закончить тренировку</button>
     <p><button class="bad" data-act="cancel">${armed === 'cancel' ? 'Точно отменить?' : 'Отменить без записи'}</button></p>`;
@@ -191,6 +205,7 @@ function exerciseCard(it, n) {
     <div class="weight"><button data-act="w" data-n="${n}" data-v="-1" aria-label="Меньше вес">−</button>
       <input inputmode="decimal" data-in="weight" data-n="${n}" value="${it.weight == null ? '' : fmt(it.weight)}" placeholder="?" aria-label="Вес, кг"><span>кг</span>
       <button data-act="w" data-n="${n}" data-v="1" aria-label="Больше вес">+</button></div>
+    ${tooBig(it.weight, last?.weight, ex.step) ? `<p class="bad">Это намного больше прошлого раза (${fmt(last.weight)} кг). Добавляй не больше ${fmt(ex.step)} кг за раз.</p>` : ''}
     ${last ? `<p class="soft">Прошлый раз: ${fmt(last.weight)} кг, ${last.reps.map(r => r ?? '—').join(' / ')}</p>` : ''}
     ${warm.length ? `<p class="soft">Разминка: ${warm.map(x => `${fmt(x.weight)} кг × ${x.reps}`).join(', затем ')}</p>` : ''}
     <div class="plates">${it.reps.map((r, i) => `<div class="plate ${it.done[i] ? 'done' : ''}"><span>Подход ${i + 1}</span>
@@ -208,7 +223,7 @@ function statsView() {
   if (!names.size) return '<h1>Прогресс</h1><p>Добавь упражнения в разделе «Программа».</p>';
   if (!names.has(chosen)) chosen = names.keys().next().value;
   const ex = findEx(chosen), goal = state.goals[chosen];
-  const hist = [...historyOf(state.log, chosen), ...(state.marks[chosen] ?? []).map(m => ({ ...m, manual: true }))].sort((a, b) => a.date - b.date);
+  const hist = [...historyOf(state.log, chosen, true), ...(state.marks[chosen] ?? []).map(m => ({ ...m, manual: true }))].sort((a, b) => a.date - b.date);
   const w = hist.filter(h => h.weight > 0), best = w.length ? Math.max(...w.map(h => h.weight)) : null, since = Date.now() - 28 * DAY_MS;
   return `<h1>Прогресс</h1><div class="facts"><div><b>${state.log.filter(s => s.date > since).length}</b><span class="soft">тренировок за 4 недели</span></div>
     <div><b>${fmt(best)}</b><span class="soft">кг, лучший вес</span></div></div>
@@ -216,7 +231,7 @@ function statsView() {
     <section class="card"><h2>Рабочий вес, кг</h2>${w.length > 1 || (goal && w.length) ? chart(w, goal) : '<p class="soft">Впиши текущий вес и цель ниже, и появится график.</p>'}${goal ? goalText(goal, ex, w.at(-1)) : ''}</section>
     ${ex ? goalForm(ex, goal) : ''}
     ${hist.length ? `<section class="card"><table><thead><tr><th>Дата</th><th>Вес</th><th>Повторы</th></tr></thead><tbody>${hist.slice().reverse().slice(0, 30).map(h =>
-      `<tr><td>${day(h.date)}</td><td>${fmt(h.weight)}</td><td>${h.manual ? 'записано вручную' : h.reps.map(r => r ?? '—').join(' / ') + (h.feel === 'pain' ? ', боль' : '')}</td></tr>`).join('')}</tbody></table></section>` : ''}
+      `<tr><td>${day(h.date)}</td><td>${fmt(h.weight)}</td><td>${h.manual ? 'записано вручную' : h.reps.map(r => r ?? '—').join(' / ') + (h.light ? ', лёгкая' : '') + (h.feel === 'pain' ? ', боль' : '')}</td></tr>`).join('')}</tbody></table></section>` : ''}
     ${state.log.length ? '<h2>Тренировки</h2>' : ''}${state.log.map((s, i) => [s, i]).reverse().slice(0, 20).map(([s, i]) =>
       `<div class="row"><span>${day(s.date)}, ${esc(s.dayName)}</span><button class="bad" data-act="delLog" data-v="${i}">${armed === 'delLog' + i ? 'Точно удалить?' : 'Удалить'}</button></div>`).join('')}`;
 }
@@ -274,7 +289,7 @@ function programView() {
       <div class="row wide"><button data-act="up" data-d="${di}" data-e="${ei}" ${ei ? '' : 'disabled'}>Выше</button>
       <button class="bad" data-act="delEx" data-d="${di}" data-e="${ei}">${armed === `delEx${di}-${ei}` ? 'Точно убрать?' : 'Убрать'}</button></div></div></details>`).join('')}
     <div class="row"><button data-act="addEx" data-d="${di}">Добавить упражнение</button>${state.days.length > 1 ? `<button class="bad" data-act="delDay" data-d="${di}">${armed === 'delDay' + di ? 'Точно удалить?' : 'Удалить день'}</button>` : ''}</div></section>`).join('') + `<div class="row"><button data-act="addDay">Добавить день</button><button class="bad" data-act="default">${armed === 'default' ? 'Точно заменить?' : 'Вернуть программу на 4 дня'}</button></div>`}
-  <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель. Свои фото в неё не входят.</p>
+  <section class="card"><h2>Копия данных</h2><p class="soft">Всё хранится только в этом браузере. Скачивай копию раз в пару недель. Свои фото в неё не входят.${state.log.length > 7 && Date.now() - state.saved > 21 * DAY_MS ? ' <b>Копии давно не было, скачай сейчас.</b>' : ''}</p>
     <div class="row"><button data-act="export">Скачать копию</button><button data-act="import">Загрузить копию</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden><p class="soft">Версия ${VERSION}</p></section>`;
 }
@@ -341,6 +356,7 @@ const acts = {
   cardioDone(d) { const c = state.cardio; c.done = c.done.includes(d.v) ? c.done.filter(k => k !== d.v) : [...c.done, d.v]; },
   photo(d) { photoFor = d.v; $('#photo').click(); return false; },
   delPhoto(d) { store('readwrite', s => s.delete(d.v)).then(() => { setPhoto(d.v, null); render(); }, () => toast('Не удалось убрать фото')); return false; },
+  hurts() { hurts = !hurts; },
   pick(d) { state.next = +d.v; },
   start() { start(); scrollTo(0, 0); },
   finish() { finish(); scrollTo(0, 0); },
@@ -364,6 +380,7 @@ const acts = {
   default() { if (confirmTap('default')) { useDefault(state); toast('Программа заменена, история на месте'); } },
   delDay(d) { if (confirmTap('delDay' + d.d)) { state.days.splice(+d.d, 1); state.next = 0; } },
   export() {
+    state.saved = Date.now();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...state, draft: null }, null, 1)], { type: 'application/json' }));
     a.download = `stack-${new Date().toISOString().slice(0, 10)}.json`; a.click();
@@ -430,6 +447,18 @@ const probe = ev => {
 };
 document.addEventListener('pointermove', probe);
 document.addEventListener('pointerdown', probe);
+
+// Экран не гаснет, пока идёт тренировка
+let lock = null;
+async function awake() {
+  const need = !!state.draft && !document.hidden;
+  try {
+    if (need && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen');
+    else if (!need && lock) { await lock.release(); lock = null; }
+  } catch { lock = null; }
+}
+document.addEventListener('visibilitychange', awake);
+document.addEventListener('click', () => setTimeout(awake, 0));
 
 render();
 loadPhotos().catch(() => {});
